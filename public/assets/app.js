@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const $=s=>document.querySelector(s);let csrf='',menu=[],cart=new Map(),poll=null,user=null,lastOrder=null,pendingPaymentKey=null;
+const $=s=>document.querySelector(s);let csrf='',menu=[],cart=new Map(),poll=null,user=null,lastOrder=null,pendingPaymentKey=null,pendingPaymentPayload=null;
 const money=n=>'৳'+Number(n||0).toFixed(2);
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,opts={}){const headers={'Accept':'application/json',...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.method&&opts.method!=='GET'?{'X-CSRF-Token':csrf}:{})};const r=await fetch('/api/'+path,{credentials:'same-origin',...opts,headers:{...headers,...(opts.headers||{})}});let d;try{d=await r.json()}catch{throw Error('Server response was not valid JSON.')}if(!r.ok||!d.ok)throw Error(d.error||'Request failed');if(d.csrf_token)csrf=d.csrf_token;return d}
@@ -20,10 +20,10 @@ $('#recordPayment').onclick=async()=>{
  const amount=Number($('#paymentAmount').value);
  if(!Number.isFinite(amount)||amount<=0){$('#paymentMessage').textContent='Enter a valid payment amount.';return}
  const btn=$('#recordPayment');btn.disabled=true;
- if(!pendingPaymentKey)pendingPaymentKey=crypto.randomUUID();
+ if(!pendingPaymentKey){pendingPaymentKey=crypto.randomUUID();pendingPaymentPayload={amount,method:$('#paymentMethod').value};}
  try{
-  const d=await api('payments',{method:'POST',body:JSON.stringify({order_id:Number(lastOrder.id),amount,method:$('#paymentMethod').value,idempotency_key:pendingPaymentKey})});
-  pendingPaymentKey=null;lastOrder.remaining=Number(d.due);
+  const d=await api('payments',{method:'POST',body:JSON.stringify({order_id:Number(lastOrder.id),amount:pendingPaymentPayload.amount,method:pendingPaymentPayload.method,idempotency_key:pendingPaymentKey})});
+  pendingPaymentKey=null;pendingPaymentPayload=null;lastOrder.remaining=Number(d.due);
   $('#paymentDue').textContent='Paid: '+money(d.paid)+' · Remaining: '+money(d.due);
   $('#paymentMessage').textContent=d.duplicate?'Payment already recorded.':'Payment recorded successfully.';
   if(Number(d.due)<=0){$('#paymentPanel').classList.add('hidden');$('#orderMessage').textContent='Order '+lastOrder.order_number+' · Fully paid.';}
