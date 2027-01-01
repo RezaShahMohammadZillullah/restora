@@ -44,3 +44,17 @@ ALTER TABLE payments
 
 -- Note: the application must still scope every SELECT/UPDATE/DELETE by restaurant_id.
 -- Database constraints are defense-in-depth, not a replacement for authorization.
+
+ALTER TABLE inventory_items ADD UNIQUE KEY uq_inventory_tenant_id (restaurant_id,id);
+
+ALTER TABLE stock_movements
+  DROP FOREIGN KEY fk_stock_item,
+  DROP FOREIGN KEY fk_stock_user,
+  ADD CONSTRAINT fk_stock_item_tenant
+    FOREIGN KEY (restaurant_id,inventory_item_id)
+    REFERENCES inventory_items (restaurant_id,id)
+    ON DELETE CASCADE,
+  ADD CONSTRAINT fk_stock_user_tenant
+    FOREIGN KEY (restaurant_id,created_by)
+    REFERENCES users (restaurant_id,id)
+    ON DELETE RESTRICT;
