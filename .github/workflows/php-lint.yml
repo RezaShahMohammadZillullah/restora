@@ -22,3 +22,4 @@ jobs:
           node --check public/assets/app.js
           node --check public/assets/display.js
           node --check public/assets/menu.js
+          node --check public/assets/owner.js
