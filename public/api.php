@@ -314,4 +314,87 @@ if ($action === 'owner-summary' && $method === 'GET') {
     restora_json(['ok'=>true,'today'=>$today->fetch(),'daily'=>$daily->fetchAll(),'popular'=>$popular->fetchAll(),'recent'=>$recent->fetchAll()]);
 }
 
+
+if ($action === 'inventory' && $method === 'GET') {
+    restora_require_user($pdo, $tenantId, ['owner','manager']);
+    $stmt = $pdo->prepare(
+        'SELECT i.id,i.name,i.unit,i.current_stock,i.low_stock_level,
+                CASE WHEN i.current_stock <= i.low_stock_level THEN 1 ELSE 0 END AS is_low,
+                COALESCE(SUM(CASE WHEN m.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) AND m.movement_type="purchase" THEN m.quantity ELSE 0 END),0) AS purchased_30d
+         FROM inventory_items i LEFT JOIN stock_movements m ON m.inventory_item_id=i.id AND m.restaurant_id=i.restaurant_id
+         WHERE i.restaurant_id=:tenant AND i.is_active=1
+         GROUP BY i.id,i.name,i.unit,i.current_stock,i.low_stock_level
+         ORDER BY is_low DESC,i.name'
+    );
+    $stmt->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'items'=>$stmt->fetchAll()]);
+}
+
+if ($action === 'inventory-items' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager']);
+    restora_require_csrf();
+    $input = restora_body();
+    $name = trim((string)($input['name'] ?? ''));
+    $unit = trim((string)($input['unit'] ?? 'pcs'));
+    $opening = filter_var($input['opening_stock'] ?? 0, FILTER_VALIDATE_FLOAT);
+    $low = filter_var($input['low_stock_level'] ?? 0, FILTER_VALIDATE_FLOAT);
+    if ($name==='' || mb_strlen($name)>160 || $unit==='' || mb_strlen($unit)>32 || $opening===false || $low===false || $opening<0 || $low<0 || $opening>100000000 || $low>100000000) {
+        restora_json(['ok'=>false,'error'=>'Please enter valid item, unit and stock values.'],422);
+    }
+    $pdo->beginTransaction();
+    try {
+        $stmt=$pdo->prepare('INSERT INTO inventory_items (restaurant_id,name,unit,current_stock,low_stock_level) VALUES (:tenant,:name,:unit,:stock,:low)');
+        $stmt->execute(['tenant'=>$tenantId,'name'=>$name,'unit'=>$unit,'stock'=>$opening,'low'=>$low]);
+        $id=(int)$pdo->lastInsertId();
+        if($opening>0) {
+            $move=$pdo->prepare('INSERT INTO stock_movements (restaurant_id,inventory_item_id,movement_type,quantity,note,created_by) VALUES (:tenant,:item,"opening",:qty,"Opening balance",:user)');
+            $move->execute(['tenant'=>$tenantId,'item'=>$id,'qty'=>$opening,'user'=>$user['id']]);
+        }
+        restora_audit($pdo,$tenantId,(int)$user['id'],'inventory.item_created','inventory_item',$id);
+        $pdo->commit();
+        restora_json(['ok'=>true,'id'=>$id],201);
+    } catch(Throwable $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora inventory create failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Inventory item could not be saved.'],500);
+    }
+}
+
+if ($action === 'stock-movement' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager']);
+    restora_require_csrf();
+    $input = restora_body();
+    $id=filter_var($input['item_id'] ?? null,FILTER_VALIDATE_INT);
+    $qty=filter_var($input['quantity'] ?? null,FILTER_VALIDATE_FLOAT);
+    $type=(string)($input['movement_type'] ?? '');
+    $note=trim((string)($input['note'] ?? ''));
+    if(!$id || $qty===false || $qty<=0 || $qty>100000000 || !in_array($type,['purchase','adjustment','waste'],true) || mb_strlen($note)>300) {
+        restora_json(['ok'=>false,'error'=>'Invalid stock movement details.'],422);
+    }
+    $pdo->beginTransaction();
+    try {
+        $lock=$pdo->prepare('SELECT current_stock FROM inventory_items WHERE id=:id AND restaurant_id=:tenant AND is_active=1 FOR UPDATE');
+        $lock->execute(['id'=>$id,'tenant'=>$tenantId]);
+        $item=$lock->fetch();
+        if(!$item) throw new InvalidArgumentException('Inventory item not found.');
+        $delta=$type==='waste'?-abs((float)$qty):($type==='purchase'?abs((float)$qty):(float)$qty);
+        $next=(float)$item['current_stock']+$delta;
+        if($next<0) throw new InvalidArgumentException('Stock cannot become negative.');
+        $update=$pdo->prepare('UPDATE inventory_items SET current_stock=:stock WHERE id=:id AND restaurant_id=:tenant');
+        $update->execute(['stock'=>$next,'id'=>$id,'tenant'=>$tenantId]);
+        $move=$pdo->prepare('INSERT INTO stock_movements (restaurant_id,inventory_item_id,movement_type,quantity,note,created_by) VALUES (:tenant,:item,:type,:qty,:note,:user)');
+        $move->execute(['tenant'=>$tenantId,'item'=>$id,'type'=>$type,'qty'=>abs((float)$qty),'note'=>$note!==''?$note:null,'user'=>$user['id']]);
+        restora_audit($pdo,$tenantId,(int)$user['id'],'inventory.stock_'.$type,'inventory_item',$id,['quantity'=>$qty,'new_stock'=>$next,'note'=>$note]);
+        $pdo->commit();
+        restora_json(['ok'=>true,'current_stock'=>$next]);
+    } catch(InvalidArgumentException $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        restora_json(['ok'=>false,'error'=>$e->getMessage()],422);
+    } catch(Throwable $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora stock movement failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Stock could not be updated.'],500);
+    }
+}
+
 restora_json(['ok'=>false,'error'=>'API endpoint not found.'],404);
