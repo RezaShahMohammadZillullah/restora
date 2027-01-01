@@ -1,0 +1,209 @@
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/app/security.php';
+
+$tenant = restora_resolve_tenant($pdo);
+$tenantId = (int)$tenant['id'];
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$path = trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/');
+$parts = explode('/', $path);
+$resource = $parts[1] ?? '';
+$action = $parts[2] ?? '';
+
+if ($resource !== 'api') {
+    restora_json(['ok' => false, 'error' => 'Not found.'], 404);
+}
+
+if ($action === 'csrf' && $method === 'GET') {
+    restora_json(['ok' => true, 'csrf_token' => restora_csrf_token()]);
+}
+
+if ($action === 'login' && $method === 'POST') {
+    restora_require_csrf();
+    $input = restora_body();
+    $email = strtolower(trim((string)($input['email'] ?? '')));
+    $password = (string)($input['password'] ?? '');
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '' || strlen($password) > 4096) {
+        restora_json(['ok' => false, 'error' => 'Email or password is invalid.'], 422);
+    }
+    $stmt = $pdo->prepare(
+        'SELECT id, full_name, email, password_hash, role
+         FROM users WHERE restaurant_id = :tenant AND email = :email AND status = "active" LIMIT 1'
+    );
+    $stmt->execute(['tenant' => $tenantId, 'email' => $email]);
+    $user = $stmt->fetch();
+    if (!$user || !password_verify($password, $user['password_hash'])) {
+        usleep(250000);
+        restora_json(['ok' => false, 'error' => 'Email or password is incorrect.'], 401);
+    }
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = (int)$user['id'];
+    $_SESSION['restaurant_id'] = $tenantId;
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id AND restaurant_id = :tenant')
+        ->execute(['id' => $user['id'], 'tenant' => $tenantId]);
+    restora_audit($pdo, $tenantId, (int)$user['id'], 'auth.login');
+    restora_json([
+        'ok' => true,
+        'user' => ['id' => (int)$user['id'], 'name' => $user['full_name'], 'email' => $user['email'], 'role' => $user['role']],
+        'csrf_token' => $_SESSION['csrf_token'],
+    ]);
+}
+
+if ($action === 'logout' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId);
+    restora_require_csrf();
+    restora_audit($pdo, $tenantId, (int)$user['id'], 'auth.logout');
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'] ?? '', (bool)$params['secure'], (bool)$params['httponly']);
+    }
+    session_destroy();
+    restora_json(['ok' => true]);
+}
+
+if ($action === 'me' && $method === 'GET') {
+    $user = restora_require_user($pdo, $tenantId);
+    restora_json(['ok' => true, 'restaurant' => ['name' => $tenant['name'], 'slug' => $tenant['slug']], 'user' => $user, 'csrf_token' => restora_csrf_token()]);
+}
+
+if ($action === 'menu' && $method === 'GET') {
+    restora_require_user($pdo, $tenantId, ['owner','manager','cashier','waiter','kitchen']);
+    $stmt = $pdo->prepare(
+        'SELECT id, category_id, name, description, price, is_available
+         FROM menu_items WHERE restaurant_id = :tenant AND is_available = 1 ORDER BY name'
+    );
+    $stmt->execute(['tenant' => $tenantId]);
+    restora_json(['ok' => true, 'items' => $stmt->fetchAll()]);
+}
+
+if ($action === 'orders' && $method === 'GET') {
+    restora_require_user($pdo, $tenantId, ['owner','manager','cashier','waiter','kitchen']);
+    $stmt = $pdo->prepare(
+        'SELECT id, order_number, order_type, table_label, token_number, status, payment_status, total, created_at
+         FROM orders WHERE restaurant_id = :tenant AND status <> "cancelled"
+         ORDER BY created_at DESC LIMIT 100'
+    );
+    $stmt->execute(['tenant' => $tenantId]);
+    restora_json(['ok' => true, 'orders' => $stmt->fetchAll()]);
+}
+
+if ($action === 'orders' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager','cashier','waiter']);
+    restora_require_csrf();
+    $input = restora_body();
+    $type = (string)($input['order_type'] ?? 'dine_in');
+    $allowedTypes = ['dine_in','takeaway','delivery','qr'];
+    $items = $input['items'] ?? null;
+    if (!in_array($type, $allowedTypes, true) || !is_array($items) || count($items) < 1 || count($items) > 50) {
+        restora_json(['ok' => false, 'error' => 'Order details are invalid.'], 422);
+    }
+    $idempotency = strtolower(trim((string)($input['idempotency_key'] ?? '')));
+    if (!preg_match('/^[a-f0-9-]{36}$/', $idempotency)) {
+        restora_json(['ok' => false, 'error' => 'A valid idempotency key is required.'], 422);
+    }
+    $pdo->beginTransaction();
+    try {
+        $existing = $pdo->prepare('SELECT id, order_number, total FROM orders WHERE restaurant_id = :tenant AND idempotency_key = :key LIMIT 1');
+        $existing->execute(['tenant' => $tenantId, 'key' => $idempotency]);
+        if ($row = $existing->fetch()) {
+            $pdo->commit();
+            restora_json(['ok' => true, 'duplicate' => true, 'order' => $row], 200);
+        }
+        $ids = [];
+        $quantities = [];
+        foreach ($items as $item) {
+            $id = filter_var($item['menu_item_id'] ?? null, FILTER_VALIDATE_INT);
+            $qty = filter_var($item['quantity'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 99]]);
+            if (!$id || !$qty) {
+                throw new InvalidArgumentException('Invalid item or quantity.');
+            }
+            $ids[$id] = $id;
+            $quantities[$id] = ($quantities[$id] ?? 0) + $qty;
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $menuStmt = $pdo->prepare("SELECT id,name,price FROM menu_items WHERE restaurant_id = ? AND is_available = 1 AND id IN ($placeholders)");
+        $menuStmt->execute(array_merge([$tenantId], array_values($ids)));
+        $menu = [];
+        foreach ($menuStmt->fetchAll() as $row) {
+            $menu[(int)$row['id']] = $row;
+        }
+        if (count($menu) !== count($ids)) {
+            throw new InvalidArgumentException('One or more menu items are unavailable.');
+        }
+        $subtotal = 0.0;
+        foreach ($quantities as $id => $qty) {
+            $subtotal += (float)$menu[$id]['price'] * $qty;
+        }
+        $subtotal = round($subtotal, 2);
+        $discount = round(max(0, min($subtotal, (float)($input['discount'] ?? 0))), 2);
+        $tax = round(max(0, (float)($input['tax'] ?? 0)), 2);
+        $total = round(max(0, $subtotal - $discount + $tax), 2);
+        $number = 'R' . date('ymdHis') . random_int(100,999);
+        $insert = $pdo->prepare(
+            'INSERT INTO orders (restaurant_id,order_number,order_type,table_label,token_number,subtotal,discount,tax,total,notes,created_by,idempotency_key)
+             VALUES (:tenant,:number,:type,:table,:token,:subtotal,:discount,:tax,:total,:notes,:user,:idem)'
+        );
+        $insert->execute([
+            'tenant' => $tenantId, 'number' => $number, 'type' => $type,
+            'table' => isset($input['table_label']) ? substr(trim((string)$input['table_label']),0,40) : null,
+            'token' => substr($number,1), 'subtotal' => $subtotal, 'discount' => $discount,
+            'tax' => $tax, 'total' => $total, 'notes' => substr(trim((string)($input['notes'] ?? '')),0,2000),
+            'user' => (int)$user['id'], 'idem' => $idempotency,
+        ]);
+        $orderId = (int)$pdo->lastInsertId();
+        $line = $pdo->prepare(
+            'INSERT INTO order_items (restaurant_id,order_id,menu_item_id,item_name,quantity,unit_price,line_total)
+             VALUES (:tenant,:order,:menu,:name,:qty,:price,:line)'
+        );
+        foreach ($quantities as $id => $qty) {
+            $price = (float)$menu[$id]['price'];
+            $line->execute(['tenant'=>$tenantId,'order'=>$orderId,'menu'=>$id,'name'=>$menu[$id]['name'],'qty'=>$qty,'price'=>$price,'line'=>$price*$qty]);
+        }
+        restora_audit($pdo, $tenantId, (int)$user['id'], 'order.created', 'order', $orderId, ['total'=>$total]);
+        $pdo->commit();
+        restora_json(['ok'=>true,'order'=>['id'=>$orderId,'order_number'=>$number,'total'=>$total,'status'=>'new']],201);
+    } catch (InvalidArgumentException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        restora_json(['ok'=>false,'error'=>$e->getMessage()],422);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora order create failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Order could not be saved.'],500);
+    }
+}
+
+if ($action === 'kitchen' && $method === 'GET') {
+    restora_require_user($pdo, $tenantId, ['owner','manager','kitchen']);
+    $stmt = $pdo->prepare(
+        'SELECT o.id,o.order_number,o.order_type,o.table_label,o.token_number,o.status,o.created_at,
+                i.item_name,i.quantity,i.notes AS item_notes
+         FROM orders o INNER JOIN order_items i ON i.restaurant_id=o.restaurant_id AND i.order_id=o.id
+         WHERE o.restaurant_id=:tenant AND o.status IN ("new","accepted","preparing","ready")
+         ORDER BY o.created_at ASC'
+    );
+    $stmt->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'tickets'=>$stmt->fetchAll()]);
+}
+
+if ($action === 'kitchen-status' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager','kitchen']);
+    restora_require_csrf();
+    $input = restora_body();
+    $id = filter_var($input['order_id'] ?? null, FILTER_VALIDATE_INT);
+    $next = (string)($input['status'] ?? '');
+    $transitions = ['new'=>['accepted'],'accepted'=>['preparing'],'preparing'=>['ready'],'ready'=>['served']];
+    if (!$id || !isset($transitions[$input['from'] ?? '']) || !in_array($next,$transitions[$input['from']],true)) {
+        restora_json(['ok'=>false,'error'=>'Invalid kitchen status transition.'],422);
+    }
+    $stmt = $pdo->prepare('UPDATE orders SET status=:next WHERE id=:id AND restaurant_id=:tenant AND status=:current');
+    $stmt->execute(['next'=>$next,'id'=>$id,'tenant'=>$tenantId,'current'=>$input['from']]);
+    if ($stmt->rowCount() !== 1) restora_json(['ok'=>false,'error'=>'Order state changed or order not found.'],409);
+    restora_audit($pdo,$tenantId,(int)$user['id'],'order.status_changed','order',(int)$id,['status'=>$next]);
+    restora_json(['ok'=>true,'order_id'=>(int)$id,'status'=>$next]);
+}
+
+restora_json(['ok'=>false,'error'=>'API endpoint not found.'],404);

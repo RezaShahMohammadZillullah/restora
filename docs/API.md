@@ -1,0 +1,29 @@
+# Authentication and POS API
+
+All endpoints are tenant-host scoped. The HTTP Host must match an active row in restaurant_domains. Client-supplied tenant identifiers are ignored.
+
+## Session flow
+1. GET /api/csrf and retain csrf_token.
+2. POST /api/login with JSON email/password and X-CSRF-Token.
+3. Store the returned csrf_token in memory and use it in X-CSRF-Token for state-changing requests.
+4. GET /api/me to confirm the active session.
+5. POST /api/logout with X-CSRF-Token.
+
+Sessions are server-side PHP sessions with HttpOnly, SameSite=Lax cookies and session ID regeneration on login.
+
+## POS
+- GET /api/menu — authenticated staff menu.
+- GET /api/orders — latest 100 non-cancelled orders.
+- POST /api/orders — cashier/waiter/manager/owner can create an order.
+  Example body:
+  {"order_type":"dine_in","table_label":"T4","idempotency_key":"6f9c82e1-9d8b-4e5f-a51f-84d720f80b2c","items":[{"menu_item_id":12,"quantity":2}]}
+
+The server loads current menu prices from the tenant's own menu rows. Submitted client prices are ignored. A repeated idempotency key returns the existing order.
+
+## Kitchen
+- GET /api/kitchen — owner/manager/kitchen ticket list.
+- POST /api/kitchen-status with {"order_id":1,"from":"new","status":"accepted"}.
+Allowed transitions are new → accepted → preparing → ready → served. Updates use tenant_id and expected current state in the SQL WHERE clause.
+
+## Release caveats
+This is an early API slice, not a complete POS/KDS interface. Before production: add login throttling, password reset and account lifecycle, automated API tests, stricter tax/discount policy, payment reconciliation, kitchen ticket grouping, polling strategy and a complete security review.
