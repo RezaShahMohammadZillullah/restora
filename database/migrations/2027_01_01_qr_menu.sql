@@ -1,0 +1,2 @@
+-- QR orders use the existing orders/order_items tables. No schema change is required.
+-- Public QR menu is scoped by the request host and only lists available items.

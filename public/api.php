@@ -178,6 +178,69 @@ if ($action === 'orders' && $method === 'POST') {
     }
 }
 
+if ($action === 'public-menu' && $method === 'GET') {
+    $stmt = $pdo->prepare(
+        'SELECT c.id AS category_id, c.name AS category_name, m.id, m.name, m.description, m.price, m.image_path
+         FROM menu_items m LEFT JOIN menu_categories c ON c.id=m.category_id AND c.restaurant_id=m.restaurant_id AND c.is_active=1
+         WHERE m.restaurant_id=:tenant AND m.is_available=1
+         ORDER BY c.sort_order,c.name,m.name'
+    );
+    $stmt->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'restaurant'=>['name'=>$tenant['name']],'items'=>$stmt->fetchAll()]);
+}
+
+if ($action === 'qr-orders' && $method === 'POST') {
+    $input = restora_body();
+    if (!empty($input['website'])) restora_json(['ok'=>true,'message'=>'Order received.'],202);
+    $now = time();
+    $_SESSION['qr_order_attempts'] = array_values(array_filter($_SESSION['qr_order_attempts'] ?? [], static fn($t) => is_int($t) && $t > $now-60));
+    if (count($_SESSION['qr_order_attempts']) >= 5) restora_json(['ok'=>false,'error'=>'Please wait a minute before placing another order.'],429);
+    $items = $input['items'] ?? null;
+    if (!is_array($items) || count($items)<1 || count($items)>20) restora_json(['ok'=>false,'error'=>'Please choose 1 to 20 menu items.'],422);
+    $table = trim((string)($input['table_label'] ?? ''));
+    $notes = trim((string)($input['notes'] ?? ''));
+    if (strlen($table)>40 || strlen($notes)>300) restora_json(['ok'=>false,'error'=>'Table or note is too long.'],422);
+    $quantities=[];
+    foreach($items as $item) {
+        if (!is_array($item)) restora_json(['ok'=>false,'error'=>'Invalid cart item.'],422);
+        $id=filter_var($item['menu_item_id'] ?? null,FILTER_VALIDATE_INT);
+        $qty=filter_var($item['quantity'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>20]]);
+        if(!$id || !$qty) restora_json(['ok'=>false,'error'=>'Invalid item quantity.'],422);
+        $quantities[$id]=($quantities[$id]??0)+$qty;
+        if($quantities[$id]>20) restora_json(['ok'=>false,'error'=>'Maximum quantity per item is 20.'],422);
+    }
+    $_SESSION['qr_order_attempts'][]=$now;
+    $ids=array_keys($quantities);
+    $marks=implode(',',array_fill(0,count($ids),'?'));
+    $stmt=$pdo->prepare("SELECT id,name,price FROM menu_items WHERE restaurant_id=? AND is_available=1 AND id IN ($marks)");
+    $stmt->execute(array_merge([$tenantId],$ids));
+    $menu=[];
+    foreach($stmt->fetchAll() as $row) $menu[(int)$row['id']]=$row;
+    if(count($menu)!==count($ids)) restora_json(['ok'=>false,'error'=>'A selected item is no longer available. Please refresh the menu.'],409);
+    $subtotal=0.0;
+    foreach($quantities as $id=>$qty) $subtotal+=(float)$menu[$id]['price']*$qty;
+    $subtotal=round($subtotal,2);
+    $number='R'.date('ymdHis').random_int(100,999);
+    $displayKey=bin2hex(random_bytes(32));
+    $pdo->beginTransaction();
+    try {
+        $ins=$pdo->prepare('INSERT INTO orders (restaurant_id,order_number,order_type,table_label,token_number,subtotal,total,notes,created_by,idempotency_key,display_key_hash) VALUES (:tenant,:number,"qr",:table,:token,:subtotal,:total,:notes,NULL,:idem,:hash)');
+        $ins->execute(['tenant'=>$tenantId,'number'=>$number,'table'=>$table!==''?$table:null,'token'=>substr($number,1),'subtotal'=>$subtotal,'total'=>$subtotal,'notes'=>$notes,'idem'=>bin2hex(random_bytes(16)),'hash'=>hash('sha256',$displayKey)]);
+        $orderId=(int)$pdo->lastInsertId();
+        $line=$pdo->prepare('INSERT INTO order_items (restaurant_id,order_id,menu_item_id,item_name,quantity,unit_price,line_total) VALUES (:tenant,:order,:menu,:name,:qty,:price,:line)');
+        foreach($quantities as $id=>$qty) {
+            $price=(float)$menu[$id]['price'];
+            $line->execute(['tenant'=>$tenantId,'order'=>$orderId,'menu'=>$id,'name'=>$menu[$id]['name'],'qty'=>$qty,'price'=>$price,'line'=>$price*$qty]);
+        }
+        $pdo->commit();
+        restora_json(['ok'=>true,'order'=>['order_number'=>$number,'token_number'=>substr($number,1),'total'=>$subtotal],'display_key'=>$displayKey],201);
+    } catch(Throwable $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora QR order failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Order could not be submitted. Please try again.'],500);
+    }
+}
+
 if ($action === 'public-order-status' && $method === 'GET') {
     $key = strtolower(trim((string)($_GET['key'] ?? '')));
     if (!preg_match('/^[a-f0-9]{64}$/', $key)) restora_json(['ok' => false, 'error' => 'Display link is invalid.'], 404);
