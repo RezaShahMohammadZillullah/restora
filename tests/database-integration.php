@@ -101,6 +101,13 @@ expectConstraintFailure(
 );
 $line->execute([$a, $orderA, $itemA, 'A Item', 1, 100, 100]);
 
+$payment = $pdo->prepare('INSERT INTO payments (restaurant_id,order_id,method,amount,idempotency_key,received_by) VALUES (?,?,?,?,?,?)');
+expectConstraintFailure(
+    fn() => $payment->execute([$a, $orderB, 'cash', 10, '00000000-0000-4000-8000-000000000099', $userA]),
+    'cross-tenant payment order reference'
+);
+$payment->execute([$a, $orderA, 'cash', 25, '00000000-0000-4000-8000-000000000098', $userA]);
+
 file_put_contents(sys_get_temp_dir() . '/restora-fixtures.json', json_encode([
     'tenant_a' => $a,
     'tenant_b' => $b,
