@@ -9,8 +9,8 @@ $tenantId = (int)$tenant['id'];
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/');
 $parts = explode('/', $path);
-$resource = $parts[1] ?? '';
-$action = $parts[2] ?? '';
+$resource = $parts[0] ?? '';
+$action = $parts[1] ?? '';
 
 if ($resource !== 'api') {
     restora_json(['ok' => false, 'error' => 'Not found.'], 404);
