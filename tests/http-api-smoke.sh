@@ -68,4 +68,34 @@ curl -fsS -H 'Host: a.test' "http://127.0.0.1:8080/api/public-order-status?key=$
 other_tenant_code="$(curl -sS -o /tmp/restora-other-tenant.json -w '%{http_code}' -H 'Host: b.test' "http://127.0.0.1:8080/api/public-order-status?key=$QR_KEY")"
 if [[ "$other_tenant_code" != "404" ]]; then echo "Cross-tenant customer status lookup was not rejected (HTTP $other_tenant_code)"; exit 1; fi
 
-echo "PASS: login, POS order creation, Kitchen receipt/status update, QR menu/order, customer status, and cross-tenant status isolation."
+# Owner dashboard: confirm tenant A metrics include its POS and QR orders.
+owner_summary="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/owner-summary)"
+printf '%s' "$owner_summary" | ORDER_ID="$ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]<2){fwrite(STDERR,"Owner summary did not report both tenant A orders.\\n"); exit(1);} $found=false; foreach(($d["recent"]??[]) as $o){if((int)$o["order_number"]>0 || $o["order_type"]==="qr"){$found=true;}} if(!$found){fwrite(STDERR,"Owner summary recent orders are empty.\\n"); exit(1);}'
+
+# Inventory API: create item, record purchase/waste/adjustment, and reject negative stock.
+inventory_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"name":"Test Rice","unit":"kg","opening_stock":0,"low_stock_level":3}' http://127.0.0.1:8080/api/inventory-items)"
+INV_ID="$(printf '%s' "$inventory_create" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["id"];')"
+if [[ -z "$INV_ID" ]]; then echo "Inventory item creation failed"; exit 1; fi
+for movement in '{"movement_type":"purchase","quantity":10}' '{"movement_type":"waste","quantity":2}' '{"movement_type":"adjustment","quantity":1}'; do
+  body="$(printf '{"item_id":%s,%s,"note":"Automated integration test"}' "$INV_ID" "$(printf '%s' "$movement" | sed 's/^{//;s/}$//')")"
+  curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$body" http://127.0.0.1:8080/api/stock-movement >/dev/null
+done
+negative_body="$(printf '{"item_id":%s,"movement_type":"waste","quantity":99}' "$INV_ID")"
+negative_code="$(curl -sS -o /tmp/restora-negative-stock.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$negative_body" http://127.0.0.1:8080/api/stock-movement)"
+if [[ "$negative_code" != "422" ]]; then echo "Negative stock was not rejected (HTTP $negative_code)"; exit 1; fi
+inventory_state="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/inventory)"
+printf '%s' "$inventory_state" | INV_ID="$INV_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("INV_ID"); foreach(($d["items"]??[]) as $i){if((int)$i["id"]===$id){if(abs((float)$i["current_stock"]-9)>0.001 || abs((float)$i["purchased_30d"]-10)>0.001){fwrite(STDERR,"Inventory stock totals are incorrect.\\n"); exit(1);} exit(0);}} fwrite(STDERR,"Created inventory item not returned.\\n"); exit(1);'
+
+# Tenant B must not see tenant A's inventory or sales.
+COOKIE_B="/tmp/restora-test-cookie-b.txt"
+csrf_b="$(curl -fsS -c "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/csrf | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
+EMAIL_B="$(php -r '$f=json_decode(file_get_contents(sys_get_temp_dir()."/restora-fixtures.json"),true); echo $f["owner_b_email"];')"
+login_b="$(curl -fsS -b "$COOKIE_B" -c "$COOKIE_B" -H 'Host: b.test' -H "X-CSRF-Token: $csrf_b" -H 'Content-Type: application/json' -d "$(printf '{"email":"%s","password":"%s"}' "$EMAIL_B" "$PASSWORD")" http://127.0.0.1:8080/api/login)"
+csrf_b="$(printf '%s' "$login_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
+if [[ -z "$csrf_b" ]]; then echo "Tenant B login failed"; exit 1; fi
+inventory_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/inventory)"
+printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || count($d["items"]??[])!==0){fwrite(STDERR,"Tenant B can see tenant A inventory.\\n"); exit(1);}'
+summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
+printf '%s' "$summary_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]!==0){fwrite(STDERR,"Tenant B owner summary leaked tenant A orders.\\n"); exit(1);}'
+
+echo "PASS: login, POS, Kitchen, QR ordering, public tracking isolation, owner dashboard metrics, inventory movements, negative-stock rejection, and tenant A/B data isolation."
