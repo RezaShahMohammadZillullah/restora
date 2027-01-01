@@ -281,4 +281,37 @@ if ($action === 'kitchen-status' && $method === 'POST') {
     restora_json(['ok'=>true,'order_id'=>(int)$id,'status'=>$next]);
 }
 
+
+if ($action === 'owner-summary' && $method === 'GET') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager']);
+    $today = $pdo->prepare(
+        'SELECT COUNT(*) AS order_count,
+                COALESCE(SUM(CASE WHEN status <> "cancelled" THEN total ELSE 0 END),0) AS gross_sales,
+                COALESCE(SUM(CASE WHEN payment_status <> "paid" AND status <> "cancelled" THEN total ELSE 0 END),0) AS outstanding
+         FROM orders WHERE restaurant_id=:tenant AND DATE(created_at)=CURDATE()'
+    );
+    $today->execute(['tenant'=>$tenantId]);
+    $daily = $pdo->prepare(
+        'SELECT DATE(created_at) AS day,
+                COUNT(*) AS order_count,
+                COALESCE(SUM(CASE WHEN status <> "cancelled" THEN total ELSE 0 END),0) AS sales
+         FROM orders WHERE restaurant_id=:tenant AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+         GROUP BY DATE(created_at) ORDER BY day'
+    );
+    $daily->execute(['tenant'=>$tenantId]);
+    $popular = $pdo->prepare(
+        'SELECT i.item_name, SUM(i.quantity) AS quantity, SUM(i.line_total) AS sales
+         FROM order_items i INNER JOIN orders o ON o.id=i.order_id AND o.restaurant_id=i.restaurant_id
+         WHERE i.restaurant_id=:tenant AND o.status <> "cancelled" AND o.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+         GROUP BY i.item_name ORDER BY quantity DESC LIMIT 5'
+    );
+    $popular->execute(['tenant'=>$tenantId]);
+    $recent = $pdo->prepare(
+        'SELECT order_number, order_type, table_label, status, payment_status, total, created_at
+         FROM orders WHERE restaurant_id=:tenant ORDER BY created_at DESC LIMIT 8'
+    );
+    $recent->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'today'=>$today->fetch(),'daily'=>$daily->fetchAll(),'popular'=>$popular->fetchAll(),'recent'=>$recent->fetchAll()]);
+}
+
 restora_json(['ok'=>false,'error'=>'API endpoint not found.'],404);
