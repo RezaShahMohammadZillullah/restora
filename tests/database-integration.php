@@ -106,6 +106,7 @@ file_put_contents(sys_get_temp_dir() . '/restora-fixtures.json', json_encode([
     'tenant_b' => $b,
     'item_a' => $itemA,
     'owner_email' => 'owner@a.test',
+    'owner_b_email' => 'owner@b.test',
     'owner_password' => 'integration-test-password',
 ], JSON_THROW_ON_ERROR));
 
