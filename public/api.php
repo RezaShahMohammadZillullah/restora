@@ -282,12 +282,91 @@ if ($action === 'kitchen-status' && $method === 'POST') {
 }
 
 
+
+if ($action === 'payments' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager','cashier']);
+    restora_require_csrf();
+    $input = restora_body();
+    $orderId = filter_var($input['order_id'] ?? null, FILTER_VALIDATE_INT);
+    $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+    $methodName = (string)($input['method'] ?? 'cash');
+    $reference = trim((string)($input['reference'] ?? ''));
+    $idempotency = strtolower(trim((string)($input['idempotency_key'] ?? '')));
+    if (!$orderId || $amount === false || !is_finite((float)$amount) || $amount <= 0 || $amount > 1000000000 ||
+        !in_array($methodName, ['cash','card','mobile_banking','other'], true) ||
+        mb_strlen($reference) > 120 || !preg_match('/^[a-f0-9-]{36}$/', $idempotency)) {
+        restora_json(['ok'=>false,'error'=>'Invalid payment details or missing idempotency key.'],422);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $orderStmt = $pdo->prepare('SELECT id,total,status,payment_status FROM orders WHERE id=:id AND restaurant_id=:tenant FOR UPDATE');
+        $orderStmt->execute(['id'=>$orderId,'tenant'=>$tenantId]);
+        $order = $orderStmt->fetch();
+        if (!$order || $order['status'] === 'cancelled' || $order['payment_status'] === 'refunded') {
+            throw new InvalidArgumentException('Order not found or not payable.');
+        }
+
+        $duplicate = $pdo->prepare('SELECT id,amount FROM payments WHERE restaurant_id=:tenant AND idempotency_key=:key');
+        $duplicate->execute(['tenant'=>$tenantId,'key'=>$idempotency]);
+        $existing = $duplicate->fetch();
+        if ($existing) {
+            $sum = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM payments WHERE restaurant_id=:tenant AND order_id=:order');
+            $sum->execute(['tenant'=>$tenantId,'order'=>$orderId]);
+            $paid = (float)$sum->fetchColumn();
+            $pdo->commit();
+            restora_json(['ok'=>true,'duplicate'=>true,'payment_id'=>(int)$existing['id'],'paid'=>$paid,'due'=>max(0,(float)$order['total']-$paid)]);
+        }
+
+        $sum = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM payments WHERE restaurant_id=:tenant AND order_id=:order');
+        $sum->execute(['tenant'=>$tenantId,'order'=>$orderId]);
+        $paidBefore = (float)$sum->fetchColumn();
+        $dueBefore = max(0, round((float)$order['total'] - $paidBefore, 2));
+        $amount = round((float)$amount, 2);
+        if ($amount <= 0 || $amount > $dueBefore + 0.00001) {
+            throw new InvalidArgumentException('Payment exceeds the remaining balance.');
+        }
+
+        $insert = $pdo->prepare('INSERT INTO payments (restaurant_id,order_id,method,amount,reference,idempotency_key,received_by) VALUES (:tenant,:order,:method,:amount,:reference,:key,:user)');
+        $insert->execute(['tenant'=>$tenantId,'order'=>$orderId,'method'=>$methodName,'amount'=>$amount,'reference'=>$reference!==''?$reference:null,'key'=>$idempotency,'user'=>(int)$user['id']]);
+        $paymentId = (int)$pdo->lastInsertId();
+        $paidAfter = round($paidBefore + $amount, 2);
+        $dueAfter = max(0, round((float)$order['total'] - $paidAfter, 2));
+        $paymentStatus = $dueAfter <= 0.00001 ? 'paid' : 'partial';
+        $update = $pdo->prepare('UPDATE orders SET payment_status=:status WHERE id=:id AND restaurant_id=:tenant');
+        $update->execute(['status'=>$paymentStatus,'id'=>$orderId,'tenant'=>$tenantId]);
+        restora_audit($pdo,$tenantId,(int)$user['id'],'payment.received','payment',$paymentId,['order_id'=>$orderId,'amount'=>$amount,'method'=>$methodName,'due'=>$dueAfter]);
+        $pdo->commit();
+        restora_json(['ok'=>true,'payment_id'=>$paymentId,'paid'=>$paidAfter,'due'=>$dueAfter,'payment_status'=>$paymentStatus],201);
+    } catch (InvalidArgumentException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        restora_json(['ok'=>false,'error'=>$e->getMessage()],422);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($e->getCode() === '23000') {
+            restora_json(['ok'=>false,'error'=>'Duplicate payment request. Please refresh the order balance.'],409);
+        }
+        error_log('Restora payment failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Payment could not be recorded.'],500);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora payment failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Payment could not be recorded.'],500);
+    }
+}
+
 if ($action === 'owner-summary' && $method === 'GET') {
     $user = restora_require_user($pdo, $tenantId, ['owner','manager']);
     $today = $pdo->prepare(
-        'SELECT COUNT(*) AS order_count,
+        'SELECT
+                SUM(CASE WHEN status <> "cancelled" THEN 1 ELSE 0 END) AS order_count,
                 COALESCE(SUM(CASE WHEN status <> "cancelled" THEN total ELSE 0 END),0) AS gross_sales,
-                COALESCE(SUM(CASE WHEN payment_status <> "paid" AND status <> "cancelled" THEN total ELSE 0 END),0) AS outstanding
+                COALESCE(SUM(CASE WHEN status <> "cancelled" THEN
+                    GREATEST(total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.restaurant_id=orders.restaurant_id AND p.order_id=orders.id),0),0)
+                    ELSE 0 END),0) AS outstanding,
+                COALESCE(SUM(CASE WHEN status <> "cancelled" THEN
+                    COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.restaurant_id=orders.restaurant_id AND p.order_id=orders.id),0)
+                    ELSE 0 END),0) AS collected
          FROM orders WHERE restaurant_id=:tenant AND DATE(created_at)=CURDATE()'
     );
     $today->execute(['tenant'=>$tenantId]);
