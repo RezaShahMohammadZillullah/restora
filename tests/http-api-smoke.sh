@@ -25,7 +25,7 @@ PHP
 cd "$ROOT"
 RESTORA_CONFIG="$CONFIG" php -S 127.0.0.1:8080 -t public public/index.php >/tmp/restora-test-server.log 2>&1 &
 SERVER_PID=$!
-trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+trap 'rc=$?; if [[ "$rc" -ne 0 ]]; then echo "--- PHP server log ---"; cat /tmp/restora-test-server.log; fi; kill "$SERVER_PID" 2>/dev/null || true' EXIT
 
 ready=0
 for _ in $(seq 1 30); do
