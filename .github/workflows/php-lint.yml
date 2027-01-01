@@ -37,6 +37,8 @@ jobs:
           RESTORA_TEST_DB_USER: root
           RESTORA_TEST_DB_PASS: root
         run: php tests/database-integration.php
+      - name: Test POS, Kitchen, and QR HTTP flow
+        run: bash tests/http-api-smoke.sh
       - name: Check browser JavaScript syntax
         run: |
           node --check public/assets/app.js
