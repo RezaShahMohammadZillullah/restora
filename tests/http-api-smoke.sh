@@ -68,9 +68,23 @@ curl -fsS -H 'Host: a.test' "http://127.0.0.1:8080/api/public-order-status?key=$
 other_tenant_code="$(curl -sS -o /tmp/restora-other-tenant.json -w '%{http_code}' -H 'Host: b.test' "http://127.0.0.1:8080/api/public-order-status?key=$QR_KEY")"
 if [[ "$other_tenant_code" != "404" ]]; then echo "Cross-tenant customer status lookup was not rejected (HTTP $other_tenant_code)"; exit 1; fi
 
+# Payment ledger: partial payment, idempotent retry, final settlement, and overpayment rejection.
+payment_key="00000000-0000-4000-8000-000000000011"
+payment_body="$(printf '{"order_id":%s,"amount":50,"method":"cash","idempotency_key":"%s"}' "$ORDER_ID" "$payment_key")"
+partial="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$payment_body" http://127.0.0.1:8080/api/payments)"
+printf '%s' "$partial" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || $d["payment_status"]!=="partial" || abs((float)$d["due"]-150)>0.001){fwrite(STDERR,"Partial payment balance incorrect.\\n"); exit(1);}'
+retry="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$payment_body" http://127.0.0.1:8080/api/payments)"
+printf '%s' "$retry" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || empty($d["duplicate"]) || abs((float)$d["paid"]-50)>0.001){fwrite(STDERR,"Payment idempotency retry duplicated or changed the payment.\\n"); exit(1);}'
+final_payment="$(printf '{"order_id":%s,"amount":150,"method":"card","idempotency_key":"00000000-0000-4000-8000-000000000012"}' "$ORDER_ID")"
+settled="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$final_payment" http://127.0.0.1:8080/api/payments)"
+printf '%s' "$settled" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || $d["payment_status"]!=="paid" || abs((float)$d["due"])>0.001){fwrite(STDERR,"Final payment did not settle the order.\\n"); exit(1);}'
+overpay_body="$(printf '{"order_id":%s,"amount":1,"method":"cash","idempotency_key":"00000000-0000-4000-8000-000000000013"}' "$ORDER_ID")"
+overpay_code="$(curl -sS -o /tmp/restora-overpayment.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$overpay_body" http://127.0.0.1:8080/api/payments)"
+if [[ "$overpay_code" != "422" ]]; then echo "Overpayment was not rejected (HTTP $overpay_code)"; exit 1; fi
+
 # Owner dashboard: confirm tenant A metrics include its POS and QR orders.
 owner_summary="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/owner-summary)"
-printf '%s' "$owner_summary" | ORDER_ID="$ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]<2){fwrite(STDERR,"Owner summary did not report both tenant A orders.\\n"); exit(1);} $found=false; foreach(($d["recent"]??[]) as $o){if((int)$o["order_number"]>0 || $o["order_type"]==="qr"){$found=true;}} if(!$found){fwrite(STDERR,"Owner summary recent orders are empty.\\n"); exit(1);}'
+printf '%s' "$owner_summary" | ORDER_ID="$ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]<2 || abs((float)$d["today"]["collected"]-200)>0.001 || abs((float)$d["today"]["outstanding"]-100)>0.001){fwrite(STDERR,"Owner summary collected or outstanding balance is incorrect.\\n"); exit(1);} $found=false; foreach(($d["recent"]??[]) as $o){if((int)$o["order_number"]>0 || $o["order_type"]==="qr"){$found=true;}} if(!$found){fwrite(STDERR,"Owner summary recent orders are empty.\\n"); exit(1);}'
 
 # Inventory API: create item, record purchase/waste/adjustment, and reject negative stock.
 inventory_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"name":"Test Rice","unit":"kg","opening_stock":0,"low_stock_level":3}' http://127.0.0.1:8080/api/inventory-items)"
@@ -98,4 +112,4 @@ printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),t
 summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
 printf '%s' "$summary_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]!==1){fwrite(STDERR,"Tenant B owner summary has an unexpected order count.\\n"); exit(1);} foreach(($d["recent"]??[]) as $o){if(!str_starts_with($o["order_number"],"B-")){fwrite(STDERR,"Tenant B owner summary leaked a foreign order.\\n"); exit(1);}}'
 
-echo "PASS: login, POS, Kitchen, QR ordering, public tracking isolation, owner dashboard metrics, inventory movements, negative-stock rejection, and tenant A/B data isolation."
+echo "PASS: login, POS, Kitchen, QR ordering, customer tracking isolation, partial/final payments, idempotent retry, overpayment rejection, accurate owner collected/outstanding totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
