@@ -307,8 +307,8 @@ if ($action === 'payments' && $method === 'POST') {
             throw new InvalidArgumentException('Order not found or not payable.');
         }
 
-        $duplicate = $pdo->prepare('SELECT id,amount FROM payments WHERE restaurant_id=:tenant AND idempotency_key=:key');
-        $duplicate->execute(['tenant'=>$tenantId,'key'=>$idempotency]);
+        $duplicate = $pdo->prepare('SELECT id,amount FROM payments WHERE restaurant_id=:tenant AND order_id=:order AND idempotency_key=:key');
+        $duplicate->execute(['tenant'=>$tenantId,'order'=>$orderId,'key'=>$idempotency]);
         $existing = $duplicate->fetch();
         if ($existing) {
             $sum = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM payments WHERE restaurant_id=:tenant AND order_id=:order');
