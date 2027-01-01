@@ -101,4 +101,12 @@ expectConstraintFailure(
 );
 $line->execute([$a, $orderA, $itemA, 'A Item', 1, 100, 100]);
 
+file_put_contents(sys_get_temp_dir() . '/restora-fixtures.json', json_encode([
+    'tenant_a' => $a,
+    'tenant_b' => $b,
+    'item_a' => $itemA,
+    'owner_email' => 'owner@a.test',
+    'owner_password' => 'integration-test-password',
+], JSON_THROW_ON_ERROR));
+
 echo "PASS: schema import, tenant integrity migration, valid tenant records, and cross-tenant reference rejection.\n";
