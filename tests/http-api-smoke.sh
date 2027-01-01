@@ -107,6 +107,9 @@ EMAIL_B="$(php -r '$f=json_decode(file_get_contents(sys_get_temp_dir()."/restora
 login_b="$(curl -fsS -b "$COOKIE_B" -c "$COOKIE_B" -H 'Host: b.test' -H "X-CSRF-Token: $csrf_b" -H 'Content-Type: application/json' -d "$(printf '{"email":"%s","password":"%s"}' "$EMAIL_B" "$PASSWORD")" http://127.0.0.1:8080/api/login)"
 csrf_b="$(printf '%s' "$login_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
 if [[ -z "$csrf_b" ]]; then echo "Tenant B login failed"; exit 1; fi
+cross_payment_body="$(printf '{"order_id":%s,"amount":1,"method":"cash","idempotency_key":"00000000-0000-4000-8000-000000000014"}' "$ORDER_ID")"
+cross_payment_code="$(curl -sS -o /tmp/restora-cross-payment.json -w '%{http_code}' -b "$COOKIE_B" -H 'Host: b.test' -H "X-CSRF-Token: $csrf_b" -H 'Content-Type: application/json' -d "$cross_payment_body" http://127.0.0.1:8080/api/payments)"
+if [[ "$cross_payment_code" != "422" ]]; then echo "Tenant B could attempt payment against tenant A order (HTTP $cross_payment_code)"; exit 1; fi
 inventory_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/inventory)"
 printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); $names=array_column($d["items"]??[],"name"); if(empty($d["ok"]) || in_array("Test Rice",$names,true) || !in_array("B Flour",$names,true)){fwrite(STDERR,"Tenant B inventory is missing its own item or leaked tenant A inventory.\\n"); exit(1);}'
 summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
