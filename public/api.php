@@ -143,16 +143,18 @@ if ($action === 'orders' && $method === 'POST') {
         $tax = round(max(0, (float)($input['tax'] ?? 0)), 2);
         $total = round(max(0, $subtotal - $discount + $tax), 2);
         $number = 'R' . date('ymdHis') . random_int(100,999);
+        $displayKey = bin2hex(random_bytes(32));
+        $displayHash = hash('sha256', $displayKey);
         $insert = $pdo->prepare(
-            'INSERT INTO orders (restaurant_id,order_number,order_type,table_label,token_number,subtotal,discount,tax,total,notes,created_by,idempotency_key)
-             VALUES (:tenant,:number,:type,:table,:token,:subtotal,:discount,:tax,:total,:notes,:user,:idem)'
+            'INSERT INTO orders (restaurant_id,order_number,order_type,table_label,token_number,subtotal,discount,tax,total,notes,created_by,idempotency_key,display_key_hash)
+             VALUES (:tenant,:number,:type,:table,:token,:subtotal,:discount,:tax,:total,:notes,:user,:idem,:display_hash)'
         );
         $insert->execute([
             'tenant' => $tenantId, 'number' => $number, 'type' => $type,
             'table' => isset($input['table_label']) ? substr(trim((string)$input['table_label']),0,40) : null,
             'token' => substr($number,1), 'subtotal' => $subtotal, 'discount' => $discount,
             'tax' => $tax, 'total' => $total, 'notes' => substr(trim((string)($input['notes'] ?? '')),0,2000),
-            'user' => (int)$user['id'], 'idem' => $idempotency,
+            'user' => (int)$user['id'], 'idem' => $idempotency, 'display_hash' => $displayHash,
         ]);
         $orderId = (int)$pdo->lastInsertId();
         $line = $pdo->prepare(
@@ -165,7 +167,7 @@ if ($action === 'orders' && $method === 'POST') {
         }
         restora_audit($pdo, $tenantId, (int)$user['id'], 'order.created', 'order', $orderId, ['total'=>$total]);
         $pdo->commit();
-        restora_json(['ok'=>true,'order'=>['id'=>$orderId,'order_number'=>$number,'total'=>$total,'status'=>'new']],201);
+        restora_json(['ok'=>true,'order'=>['id'=>$orderId,'order_number'=>$number,'token_number'=>substr($number,1),'total'=>$total,'status'=>'new'],'display_key'=>$displayKey],201);
     } catch (InvalidArgumentException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         restora_json(['ok'=>false,'error'=>$e->getMessage()],422);
@@ -174,6 +176,16 @@ if ($action === 'orders' && $method === 'POST') {
         error_log('Restora order create failed: '.$e->getMessage());
         restora_json(['ok'=>false,'error'=>'Order could not be saved.'],500);
     }
+}
+
+if ($action === 'public-order-status' && $method === 'GET') {
+    $key = strtolower(trim((string)($_GET['key'] ?? '')));
+    if (!preg_match('/^[a-f0-9]{64}$/', $key)) restora_json(['ok' => false, 'error' => 'Display link is invalid.'], 404);
+    $stmt = $pdo->prepare('SELECT token_number,status,table_label FROM orders WHERE restaurant_id=:tenant AND display_key_hash=:key AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1');
+    $stmt->execute(['tenant'=>$tenantId,'key'=>hash('sha256',$key)]);
+    $order=$stmt->fetch();
+    if (!$order) restora_json(['ok'=>false,'error'=>'Order display link not found or expired.'],404);
+    restora_json(['ok'=>true,'order'=>$order]);
 }
 
 if ($action === 'kitchen' && $method === 'GET') {
