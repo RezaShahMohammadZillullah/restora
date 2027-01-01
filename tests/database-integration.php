@@ -43,8 +43,8 @@ applySqlFile($pdo, $root . '/database/tenant-integrity.sql');
 
 $pdo->exec("INSERT INTO restaurants (name,slug,status) VALUES
     ('Tenant A','tenant-a','active'),('Tenant B','tenant-b','active')");
-$a = (int)$pdo->lastInsertId() - 1;
-$b = $a + 1;
+$a = (int)$pdo->query("SELECT id FROM restaurants WHERE slug='tenant-a'")->fetchColumn();
+$b = (int)$pdo->query("SELECT id FROM restaurants WHERE slug='tenant-b'")->fetchColumn();
 
 $pdo->prepare('INSERT INTO restaurant_domains (restaurant_id,domain) VALUES (?,?)')
     ->execute([$a, 'a.test']);
