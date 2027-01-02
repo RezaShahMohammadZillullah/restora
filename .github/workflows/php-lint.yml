@@ -71,6 +71,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: restora-cpanel-installer-preview
-          path: ${{ runner.temp }}/dist/*.zip
+          path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
           retention-days: 14
