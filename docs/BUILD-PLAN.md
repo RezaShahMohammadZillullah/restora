@@ -9,6 +9,7 @@
 
 ## Phase 2 — Core workflows
 - [x] Owner/manager/cashier/waiter/kitchen authentication and role permissions.
+- [x] Owner/manager staff account creation and activation/deactivation with role boundaries.
 - [x] Menu/category management for owner and manager.
 - [x] POS order creation, server-side menu pricing, discount/tax totals and idempotent payment transactions.
 - [x] KDS state transitions and polling endpoint.
