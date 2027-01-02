@@ -13,7 +13,7 @@ $private=$root.'/private';
 $config=$private.'/config.php';
 if (is_file($config)) throw new RuntimeException('Refusing to overwrite an existing private config.');
 $port=random_int(18000,28000);
-$cmd=[PHP_BINARY,'-S',"127.0.0.1:$port",'-t',$root.'/public',$root.'/public/index.php'];
+$cmd=[PHP_BINARY,'-S',"127.0.0.1:$port",'-t',$root.'/public',$root.'/tests/router.php'];
 $process=proc_open($cmd,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,$root);
 if (!is_resource($process)) throw new RuntimeException('Could not start PHP test server.');
 try {
