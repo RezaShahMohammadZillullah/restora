@@ -1,8 +1,20 @@
 # Authentication and POS API
 
-All endpoints are tenant-host scoped. The HTTP Host must match an active row in restaurant_domains. Client-supplied tenant identifiers are ignored.
+All restaurant endpoints are tenant-host scoped. The HTTP Host must match an active row in restaurant_domains. Client-supplied tenant identifiers are ignored.
 
-## Session flow
+## Master Server
+The central administration page is /master.html. Master routes are checked before restaurant tenant resolution and require a platform_admins session:
+- GET /api/master-csrf — obtain the session CSRF token.
+- POST /api/master-login — platform administrator email/password.
+- GET /api/master-me — current platform administrator.
+- GET /api/master-restaurants — list tenant workspaces and active user counts.
+- POST /api/master-restaurants — create a restaurant, map its exact subdomain and create its first owner. Body: {"name":"Cafe Name","domain":"cafe.example.com","owner_name":"Owner Name","owner_email":"owner@example.com","owner_password":"12-or-more-characters"}.
+- POST /api/master-restaurant-status — suspend or reactivate a tenant. Body: {"restaurant_id":1,"status":"suspended"} or {"restaurant_id":1,"status":"active"}.
+- POST /api/master-logout — end the platform administrator session.
+
+Master routes do not accept a client-supplied tenant ID for authorization. The platform administrator identity is stored separately from restaurant staff sessions.
+
+## Restaurant session flow
 1. GET /api/csrf and retain csrf_token.
 2. POST /api/login with JSON email/password and X-CSRF-Token.
 3. Store the returned csrf_token in memory and use it in X-CSRF-Token for state-changing requests.
@@ -26,4 +38,4 @@ The server loads current menu prices from the tenant's own menu rows. Submitted 
 Allowed transitions are new → accepted → preparing → ready → served. Updates use tenant_id and expected current state in the SQL WHERE clause.
 
 ## Release caveats
-This is an early API slice, not a complete POS/KDS interface. Before production: add login throttling, password reset and account lifecycle, automated API tests, stricter tax/discount policy, payment reconciliation, kitchen ticket grouping, polling strategy and a complete security review.
+This is an early API slice, not a complete POS/KDS interface. Before production: add login throttling, password reset and account lifecycle, automated browser tests, stricter tax/discount policy, payment reconciliation, kitchen ticket grouping, polling strategy and a complete security review.
