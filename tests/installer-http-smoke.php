@@ -42,12 +42,12 @@ try {
   $ctx=stream_context_create(['http'=>['method'=>'GET','header'=>$headers,'ignore_errors'=>true,'timeout'=>5]]);
   $health=file_get_contents("http://127.0.0.1:$port/health",false,$ctx);
   if(!is_string($health) || !str_contains($health,'"ok":true')) throw new RuntimeException('Installed app health check failed: '.(string)$health);
-  $firstTenantCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: first.install.test\r\n",'ignore_errors'=>true,'timeout'=>5]]);
+  $firstTenantCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"X-Test-Host: first.install.test\r\n",'ignore_errors'=>true,'timeout'=>5]]);
   $firstTenantMenu=file_get_contents("http://127.0.0.1:$port/api/public-menu",false,$firstTenantCtx);
   if(!is_string($firstTenantMenu) || !str_contains($firstTenantMenu,'Install Test Cafe')) throw new RuntimeException('First restaurant subdomain mapping failed: '.(string)$firstTenantMenu);
 
   $apiCall=function(string $path,string $method='GET',?array $body=null,string $sessionCookie='',string $csrf='',string $host='master.test') use ($port): array {
-    $headers="Host: $host\r\n";
+    $headers="X-Test-Host: $host\r\n";
     if($method!=='GET') $headers.="Content-Type: application/json\r\nX-CSRF-Token: $csrf\r\n";
     if($sessionCookie!=='') $headers.="Cookie: $sessionCookie\r\n";
     $options=['http'=>['method'=>$method,'header'=>$headers,'ignore_errors'=>true,'timeout'=>5]];
@@ -58,7 +58,7 @@ try {
     foreach(($http_response_header??[]) as $header) if(stripos($header,'Set-Cookie:')===0) $cookie=trim(explode(';',substr($header,11))[0]);
     return [is_string($response)?json_decode($response,true):null,$cookie,$response];
   };
-  $masterHomeCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: master.test\r\n",'ignore_errors'=>true,'timeout'=>5]]);
+  $masterHomeCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"X-Test-Host: master.test\r\n",'ignore_errors'=>true,'timeout'=>5]]);
   $masterHome=file_get_contents("http://127.0.0.1:$port/",false,$masterHomeCtx);
   if(!is_string($masterHome) || !str_contains($masterHome,'Restora Master Server')) throw new RuntimeException('Master Server root page did not load.');
   [$csrfData,$masterCookie]=$apiCall('master-csrf');
