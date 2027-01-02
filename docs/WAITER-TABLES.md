@@ -44,7 +44,7 @@ Fresh installations receive the table registry from `database/schema.sql`. Do no
 
 ## Editing and voiding orders
 
-- On the Waiter App, an unpaid order in `new` or `accepted` status can have items added, quantities changed, items removed, or instructions updated.
+- On the Waiter App, an unpaid order in `new` or `accepted` status can have items added, quantities changed, items removed (provided at least one item remains), or instructions updated.
 - Each edit is re-priced from the restaurant's current available menu price and recalculates the order total on the server. The change is recorded in the audit log.
 - A waiter can void only their own order while it is still `new`. Managers/owners can void active unpaid orders. Orders with any recorded payment cannot be voided; use the separate refund process.
 - Orders already being prepared, ready, served, or paid are locked against waiter edits to prevent kitchen/billing disagreement.
