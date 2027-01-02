@@ -181,6 +181,8 @@ SECOND_WAITER_ORDER_ID="$(printf '%s' "$second_waiter_order" | php -r '$d=json_d
 if [[ -z "$SECOND_WAITER_ORDER_ID" ]]; then echo "Second waiter lifecycle order creation failed"; exit 1; fi
 accept_body="$(printf '{"order_id":%s,"from":"new","status":"accepted"}' "$SECOND_WAITER_ORDER_ID")"
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$accept_body" http://127.0.0.1:8080/api/kitchen-status >/dev/null
+prepare_body="$(printf '{"order_id":%s,"from":"accepted","status":"preparing"}' "$SECOND_WAITER_ORDER_ID")"
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$prepare_body" http://127.0.0.1:8080/api/kitchen-status >/dev/null
 locked_edit_code="$(curl -sS -o /tmp/restora-locked-edit.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"notes","notes":"too late"}' "$SECOND_WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
 if [[ "$locked_edit_code" != "422" ]]; then echo "Waiter edited an order after kitchen acceptance (HTTP $locked_edit_code)"; exit 1; fi
 locked_void_code="$(curl -sS -o /tmp/restora-locked-void.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$SECOND_WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
