@@ -42,7 +42,38 @@ try {
   $ctx=stream_context_create(['http'=>['method'=>'GET','header'=>$headers,'ignore_errors'=>true,'timeout'=>5]]);
   $health=file_get_contents("http://127.0.0.1:$port/health",false,$ctx);
   if(!is_string($health) || !str_contains($health,'"ok":true')) throw new RuntimeException('Installed app health check failed: '.(string)$health);
-  echo "Installer HTTP integration test passed.\n";
+
+  $apiCall=function(string $path,string $method='GET',?array $body=null,string $sessionCookie='',string $csrf='') use ($port): array {
+    $headers="Host: master.test\r\n";
+    if($method!=='GET') $headers.="Content-Type: application/json\r\nX-CSRF-Token: $csrf\r\n";
+    if($sessionCookie!=='') $headers.="Cookie: $sessionCookie\r\n";
+    $options=['http'=>['method'=>$method,'header'=>$headers,'ignore_errors'=>true,'timeout'=>5]];
+    if($body!==null) $options['http']['content']=json_encode($body);
+    $ctx=stream_context_create($options);
+    $response=file_get_contents("http://127.0.0.1:$port/api/$path",false,$ctx);
+    $cookie=$sessionCookie;
+    foreach(($http_response_header??[]) as $header) if(stripos($header,'Set-Cookie:')===0) $cookie=trim(explode(';',substr($header,11))[0]);
+    return [is_string($response)?json_decode($response,true):null,$cookie,$response];
+  };
+  [$csrfData,$masterCookie]=$apiCall('master-csrf');
+  if(empty($csrfData['csrf_token']) || $masterCookie==='') throw new RuntimeException('Master API CSRF/session initialization failed.');
+  [$loginData,$masterCookie,$raw]=$apiCall('master-login','POST',['email'=>'admin@platform.test','password'=>'platform-admin-password-123'],$masterCookie,$csrfData['csrf_token']);
+  if(empty($loginData['ok']) || empty($loginData['csrf_token']) || $masterCookie==='') throw new RuntimeException('Master administrator login failed: '.(string)$raw);
+  $masterCsrf=$loginData['csrf_token'];
+  [$listData,$masterCookie]=$apiCall('master-restaurants','GET',null,$masterCookie);
+  if(empty($listData['ok']) || count($listData['restaurants']??[])!==1) throw new RuntimeException('Master restaurant list failed.');
+  [$created,$masterCookie,$raw]=$apiCall('master-restaurants','POST',[
+    'name'=>'Second Test Cafe','domain'=>'second.install.test','owner_name'=>'Second Owner',
+    'owner_email'=>'owner@second.install.test','owner_password'=>'second-owner-password-123'
+  ],$masterCookie,$masterCsrf);
+  if(empty($created['ok']) || ($created['restaurant']['domain']??'')!=='second.install.test') throw new RuntimeException('Master Server could not create a restaurant: '.(string)$raw);
+  [$statusData,$masterCookie,$raw]=$apiCall('master-restaurant-status','POST',[
+    'restaurant_id'=>(int)$created['restaurant']['id'],'status'=>'suspended'
+  ],$masterCookie,$masterCsrf);
+  if(empty($statusData['ok'])) throw new RuntimeException('Master Server could not suspend a restaurant: '.(string)$raw);
+  if((int)$check->query('SELECT COUNT(*) FROM restaurants')->fetchColumn()!==2) throw new RuntimeException('Master Server restaurant provisioning count mismatch.');
+
+  echo "Installer and Master Server HTTP integration test passed.\n";
 } finally {
   proc_terminate($process);
   proc_close($process);
