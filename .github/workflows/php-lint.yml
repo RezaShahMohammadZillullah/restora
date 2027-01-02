@@ -1,4 +1,5 @@
 name: PHP syntax checks
+# Includes waiter ordering and kitchen handoff integration coverage.
 on:
   push:
     branches: [main, restaurantos-foundation]
