@@ -67,6 +67,7 @@ jobs:
           node --check public/assets/owner.js
           node --check public/assets/inventory.js
           node --check public/assets/waiter.js
+          node --check public/assets/master.js
 
   package:
     needs: php-lint
