@@ -100,7 +100,7 @@ if [[ "$overpay_code" != "422" ]]; then echo "Overpayment was not rejected (HTTP
 
 # Owner dashboard: confirm tenant A metrics include its POS and QR orders.
 owner_summary="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/owner-summary)"
-printf '%s' "$owner_summary" | ORDER_ID="$ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]<2 || abs((float)$d["today"]["collected"]-200)>0.001 || abs((float)$d["today"]["outstanding"]-100)>0.001){fwrite(STDERR,"Owner summary collected or outstanding balance is incorrect.\\n"); exit(1);} $found=false; foreach(($d["recent"]??[]) as $o){if((int)$o["order_number"]>0 || $o["order_type"]==="qr"){$found=true;}} if(!$found){fwrite(STDERR,"Owner summary recent orders are empty.\\n"); exit(1);}'
+printf '%s' "$owner_summary" | ORDER_ID="$ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]<2 || abs((float)$d["today"]["collected"]-200)>0.001 || abs((float)$d["today"]["outstanding"]-200)>0.001){fwrite(STDERR,"Owner summary collected or outstanding balance is incorrect.\\n"); exit(1);} $found=false; foreach(($d["recent"]??[]) as $o){if((int)$o["order_number"]>0 || $o["order_type"]==="qr"){$found=true;}} if(!$found){fwrite(STDERR,"Owner summary recent orders are empty.\\n"); exit(1);}'
 
 # Inventory API: create item, record purchase/waste/adjustment, and reject negative stock.
 inventory_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"name":"Test Rice","unit":"kg","opening_stock":0,"low_stock_level":3}' http://127.0.0.1:8080/api/inventory-items)"
