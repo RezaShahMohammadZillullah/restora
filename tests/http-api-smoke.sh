@@ -95,6 +95,13 @@ occupied_tables="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.
 printf '%s' "$occupied_tables" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["tables"]??[]) as $t){if(($t["table_name"]??"")==="Table W7" && !empty($t["current_order_id"])) exit(0);} fwrite(STDERR,"Table occupancy was not reflected.\\n"); exit(1);'
 deactivate_code="$(curl -sS -o /tmp/restora-table-deactivate.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"table_id":%s}' "$TABLE_ID")" http://127.0.0.1:8080/api/table-deactivate)"
 if [[ "$deactivate_code" != "409" ]]; then echo "Table with active order was deactivated (HTTP $deactivate_code)"; exit 1; fi
+rename_body="$(printf '{"table_id":%s,"table_name":"Table W7 Renamed","capacity":4}' "$TABLE_ID")"
+rename_code="$(curl -sS -o /tmp/restora-table-rename.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$rename_body" http://127.0.0.1:8080/api/table-update)"
+if [[ "$rename_code" != "409" ]]; then echo "Occupied table was renamed (HTTP $rename_code)"; exit 1; fi
+unchanged_code="$(curl -sS -o /tmp/restora-table-unchanged.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"table_id":%s,"table_name":"Table W7","capacity":4}' "$TABLE_ID")" http://127.0.0.1:8080/api/table-update)"
+if [[ "$unchanged_code" != "200" ]]; then echo "No-change table save did not succeed (HTTP $unchanged_code)"; exit 1; fi
+waiter_table_write_code="$(curl -sS -o /tmp/restora-waiter-table-write.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d '{"table_name":"Forbidden table","capacity":2}' http://127.0.0.1:8080/api/tables)"
+if [[ "$waiter_table_write_code" != "403" ]]; then echo "Waiter was able to manage restaurant tables (HTTP $waiter_table_write_code)"; exit 1; fi
 
 
 # Payment ledger: partial payment, idempotent retry, final settlement, and overpayment rejection.
@@ -139,6 +146,8 @@ if [[ -z "$csrf_b" ]]; then echo "Tenant B login failed"; exit 1; fi
 cross_payment_body="$(printf '{"order_id":%s,"amount":1,"method":"cash","idempotency_key":"00000000-0000-4000-8000-000000000014"}' "$ORDER_ID")"
 cross_payment_code="$(curl -sS -o /tmp/restora-cross-payment.json -w '%{http_code}' -b "$COOKIE_B" -H 'Host: b.test' -H "X-CSRF-Token: $csrf_b" -H 'Content-Type: application/json' -d "$cross_payment_body" http://127.0.0.1:8080/api/payments)"
 if [[ "$cross_payment_code" != "422" ]]; then echo "Tenant B could attempt payment against tenant A order (HTTP $cross_payment_code)"; exit 1; fi
+tables_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/tables)"
+printf '%s' "$tables_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || count($d["tables"]??[])!==0){fwrite(STDERR,"Tenant B table list leaked tenant A tables.\\n");exit(1);}'
 inventory_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/inventory)"
 printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); $names=array_column($d["items"]??[],"name"); if(empty($d["ok"]) || in_array("Test Rice",$names,true) || !in_array("B Flour",$names,true)){fwrite(STDERR,"Tenant B inventory is missing its own item or leaked tenant A inventory.\\n"); exit(1);}'
 summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
