@@ -59,6 +59,11 @@ curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Ty
 # Owner staff management: create a cashier and disable/reactivate the account.
 staff_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"full_name":"CI Cashier","email":"cashier-ci@a.test","password":"ci-cashier-password-123","role":"cashier"}' http://127.0.0.1:8080/api/staff-user)"
 STAFF_ID="$(printf '%s' "$staff_create" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["staff"]["id"];')"
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"password":"ci-cashier-reset-password-456"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-password >/dev/null
+CASHIER_COOKIE="/tmp/restora-cashier-cookie.txt"
+cashier_csrf="$(curl -fsS -c "$CASHIER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/csrf | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
+cashier_login="$(curl -fsS -b "$CASHIER_COOKIE" -c "$CASHIER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $cashier_csrf" -H 'Content-Type: application/json' -d '{"email":"cashier-ci@a.test","password":"ci-cashier-reset-password-456"}' http://127.0.0.1:8080/api/login)"
+printf '%s' "$cashier_login" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(($d["user"]["role"]??"")!=="cashier") exit(1);'
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"status":"disabled"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-status >/dev/null
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"status":"active"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-status >/dev/null
 
