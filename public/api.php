@@ -235,6 +235,23 @@ if ($action === 'staff-status' && $method === 'POST') {
     restora_json(['ok'=>true]);
 }
 
+if ($action === 'staff-password' && $method === 'POST') {
+    $actor=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['user_id']??null,FILTER_VALIDATE_INT);
+    $password=(string)($input['password']??'');
+    if(!$id || $id===(int)$actor['id'] || strlen($password)<12 || strlen($password)>4096) restora_json(['ok'=>false,'error'=>'Password reset details are invalid.'],422);
+    $find=$pdo->prepare('SELECT id,role FROM users WHERE id=:id AND restaurant_id=:tenant');
+    $find->execute(['id'=>$id,'tenant'=>$tenantId]);
+    $target=$find->fetch();
+    if(!$target) restora_json(['ok'=>false,'error'=>'Staff account not found.'],404);
+    if($target['role']==='owner' || ($actor['role']==='manager' && $target['role']==='manager')) restora_json(['ok'=>false,'error'=>'You cannot reset this account password.'],403);
+    $pdo->prepare('UPDATE users SET password_hash=:hash WHERE id=:id AND restaurant_id=:tenant')->execute(['hash'=>password_hash($password,PASSWORD_DEFAULT),'id'=>$id,'tenant'=>$tenantId]);
+    restora_audit($pdo,$tenantId,(int)$actor['id'],'staff.password_reset','user',$id,['role'=>$target['role']]);
+    restora_json(['ok'=>true]);
+}
+
 if ($action === 'menu-admin' && $method === 'GET') {
     restora_require_user($pdo,$tenantId,['owner','manager']);
     $categories=$pdo->prepare('SELECT id,name,sort_order,is_active FROM menu_categories WHERE restaurant_id=:tenant ORDER BY sort_order,name');
