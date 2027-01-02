@@ -21,4 +21,4 @@ SECURITY
 - If setup fails after SQL import, remove the partially created tables/database in cPanel and retry with a fresh empty database.
 - Never share the owner password or private/config.php.
 
-This is a first-run installer for a new single-restaurant tenant on the central application. Multi-restaurant onboarding from a master admin console, browser end-to-end acceptance, and certified rollback remain separate release gates. Do not use this build for a live paying restaurant until those gates pass.
+The installer creates the central Master Server administrator and the first restaurant tenant. After setup, open /master.html on the central server to sign in, add more restaurants, assign each an exact subdomain and create its owner account, or suspend/reactivate a workspace. Each restaurant signs in on its own mapped subdomain. Full browser end-to-end acceptance and a hosted cPanel restore rehearsal remain release gates; do not use this build for a live paying restaurant until those gates pass.
