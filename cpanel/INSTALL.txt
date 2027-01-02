@@ -1,11 +1,24 @@
-RESTORA CPANEL INSTALLATION — PREVIEW PACKAGE
+RESTORA CPANEL INSTALLATION
 
-1. Create a dedicated subdomain and a new MySQL database/user in cPanel.
-2. Keep the subdomain document root pointed at the package's public/ directory.
-3. Upload the package contents so app/, database/, and cpanel/ are OUTSIDE the public document root; only public/ is web-accessible.
-4. Copy app/config.example.php to a private path outside public_html. Set the database credentials, a unique app_key (at least 32 random bytes), and storage_path outside public_html.
-5. Configure the PHP-FPM/Apache environment variable RESTORA_CONFIG to the absolute private config.php path.
-6. Import database/schema.sql into the new empty database using phpMyAdmin.
-7. Confirm /health returns ok, then configure the exact subdomain host mapping in the database before staff login.
+REQUIREMENTS
+- PHP 8.2+ with PDO MySQL, MySQL 8.0+, Apache rewrite enabled.
+- A dedicated subdomain and a NEW, EMPTY MySQL database/user.
+- The whole application directory must be outside public_html. Set the subdomain document root to that directory's public/ folder. Do not place app/, database/, or private/ under another site's public_html.
 
-IMPORTANT: This is not yet a one-click installer. Do not point an existing live restaurant site at this build. The installer ZIP is not a production release until browser workflow and restore tests pass.
+INSTALL
+1. In cPanel, create the subdomain and database/user. Grant the database user all privileges on this new database.
+2. Upload the ZIP to a private directory under your account home (not public_html), then Extract it. The extracted structure must be restora/app, restora/database, restora/public and restora/cpanel.
+3. Set the subdomain document root to /home/CPANEL_USER/restora/public (replace CPANEL_USER with the actual account username).
+4. Visit https://YOUR-SUBDOMAIN/install.php.
+5. Enter the database host (usually localhost), database name/user/password, restaurant name, owner name/email, and a unique password of at least 12 characters.
+6. The installer refuses a non-empty database, imports the schema and tenant-integrity constraints, creates the first restaurant, maps the exact subdomain host, and creates its owner account.
+7. On success, it writes private/config.php and private/storage outside the public document root and deletes install.php. Sign in at the subdomain.
+8. Confirm https://YOUR-SUBDOMAIN/health returns {"ok":true,...}. Then sign in and verify the owner dashboard.
+
+SECURITY
+- Do not reuse a database containing existing data. The installer is for first-time setup only.
+- Keep the extracted application root outside public_html so private config cannot be served by the main domain.
+- If setup fails after SQL import, remove the partially created tables/database in cPanel and retry with a fresh empty database.
+- Never share the owner password or private/config.php.
+
+This is a first-run installer for a new single-restaurant tenant on the central application. Multi-restaurant onboarding from a master admin console, browser end-to-end acceptance, and certified rollback remain separate release gates. Do not use this build for a live paying restaurant until those gates pass.
