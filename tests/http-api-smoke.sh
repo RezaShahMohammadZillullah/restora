@@ -56,6 +56,12 @@ printf '%s' "$menu_item_update" | php -r '$d=json_decode(stream_get_contents(STD
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"item_id":%s,"is_available":false}' "$MENU_ITEM_ID")" http://127.0.0.1:8080/api/menu-item-availability >/dev/null
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"item_id":%s,"is_available":true}' "$MENU_ITEM_ID")" http://127.0.0.1:8080/api/menu-item-availability >/dev/null
 
+# Owner staff management: create a cashier and disable/reactivate the account.
+staff_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"full_name":"CI Cashier","email":"cashier-ci@a.test","password":"ci-cashier-password-123","role":"cashier"}' http://127.0.0.1:8080/api/staff-user)"
+STAFF_ID="$(printf '%s' "$staff_create" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["staff"]["id"];')"
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"status":"disabled"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-status >/dev/null
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"status":"active"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-status >/dev/null
+
 pos_body="$(printf '{"order_type":"dine_in","table_label":"T1","idempotency_key":"00000000-0000-4000-8000-000000000001","items":[{"menu_item_id":%s,"quantity":2}]}' "$ITEM_ID")"
 pos="$(curl -fsS -b "$COOKIE" -c "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$pos_body" http://127.0.0.1:8080/api/orders)"
 ORDER_ID="$(printf '%s' "$pos" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["order"]["id"];')"
