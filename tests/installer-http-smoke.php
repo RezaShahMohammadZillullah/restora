@@ -56,7 +56,7 @@ try {
     return [is_string($response)?json_decode($response,true):null,$cookie,$response];
   };
   [$csrfData,$masterCookie]=$apiCall('master-csrf');
-  if(empty($csrfData['csrf_token']) || $masterCookie==='') throw new RuntimeException('Master API CSRF/session initialization failed.');
+  if(empty($csrfData['csrf_token']) || !str_starts_with($masterCookie,'restora_master_session=')) throw new RuntimeException('Master API CSRF/session cookie isolation failed.');
   [$loginData,$masterCookie,$raw]=$apiCall('master-login','POST',['email'=>'admin@platform.test','password'=>'platform-admin-password-123'],$masterCookie,$csrfData['csrf_token']);
   if(empty($loginData['ok']) || empty($loginData['csrf_token']) || $masterCookie==='') throw new RuntimeException('Master administrator login failed: '.(string)$raw);
   $masterCsrf=$loginData['csrf_token'];
