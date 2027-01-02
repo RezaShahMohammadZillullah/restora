@@ -376,7 +376,7 @@ if ($action === 'waiter-orders' && $method === 'GET') {
     if($user['role']==='waiter') {$scope=' AND o.created_by=:user';$params['user']=(int)$user['id'];}
     $stmt=$pdo->prepare(
         'SELECT o.id,o.order_number,o.order_type,o.table_label,o.status,o.payment_status,o.total,o.notes,o.created_at,
-                i.item_name,i.quantity,i.unit_price,i.line_total
+                i.id AS item_id,i.item_name,i.quantity,i.unit_price,i.line_total
          FROM orders o LEFT JOIN order_items i ON i.restaurant_id=o.restaurant_id AND i.order_id=o.id
          WHERE o.restaurant_id=:tenant AND '.$where.$scope.'
          ORDER BY o.created_at DESC,o.id DESC LIMIT 250'
@@ -391,7 +391,7 @@ if ($action === 'waiter-orders' && $method === 'GET') {
             'total'=>$row['total'],'notes'=>$row['notes'],'created_at'=>$row['created_at'],'items'=>[]
         ];
         if($row['item_name']!==null) $orders[$id]['items'][]=[
-            'name'=>$row['item_name'],'quantity'=>$row['quantity'],'unit_price'=>$row['unit_price'],'line_total'=>$row['line_total']
+            'id'=>(int)$row['item_id'],'name'=>$row['item_name'],'quantity'=>$row['quantity'],'unit_price'=>$row['unit_price'],'line_total'=>$row['line_total']
         ];
     }
     restora_json(['ok'=>true,'orders'=>array_values($orders)]);
