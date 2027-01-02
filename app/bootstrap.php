@@ -9,8 +9,8 @@ function restora_fail(int $status, string $message): never
     exit;
 }
 
-$configPath = getenv('RESTORA_CONFIG');
-if (!$configPath || !is_file($configPath) || !is_readable($configPath)) {
+$configPath = getenv('RESTORA_CONFIG') ?: dirname(__DIR__) . '/private/config.php';
+if (!is_file($configPath) || !is_readable($configPath)) {
     restora_fail(500, 'Private application configuration is missing.');
 }
 $config = require $configPath;
