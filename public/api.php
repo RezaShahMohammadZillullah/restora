@@ -271,6 +271,102 @@ if ($action === 'table-deactivate' && $method === 'POST') {
     restora_json(['ok'=>true]);
 }
 
+if ($action === 'waiter-order-edit' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager','waiter']);
+    restora_require_csrf();
+    $input=restora_body();
+    $orderId=filter_var($input['order_id']??null,FILTER_VALIDATE_INT);
+    $operation=(string)($input['operation']??'');
+    if(!$orderId || !in_array($operation,['add','quantity','remove','notes'],true)) restora_json(['ok'=>false,'error'=>'Invalid order edit request.'],422);
+    $pdo->beginTransaction();
+    try {
+        $q=$pdo->prepare('SELECT id,status,total,subtotal,discount,tax,created_by,payment_status FROM orders WHERE id=:id AND restaurant_id=:tenant FOR UPDATE');
+        $q->execute(['id'=>$orderId,'tenant'=>$tenantId]); $order=$q->fetch();
+        if(!$order) throw new InvalidArgumentException('Order not found.');
+        if($user['role']==='waiter' && (int)$order['created_by']!==(int)$user['id']) throw new InvalidArgumentException('You can only edit your own orders.');
+        if(!in_array($order['status'],['new','accepted'],true) || $order['payment_status']!=='unpaid') throw new InvalidArgumentException('Only unpaid orders not yet being prepared can be edited.');
+        if($operation==='add') {
+            $menuId=filter_var($input['menu_item_id']??null,FILTER_VALIDATE_INT);
+            $qty=filter_var($input['quantity']??1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>99]]);
+            if(!$menuId || !$qty) throw new InvalidArgumentException('Select a valid menu item and quantity.');
+            $m=$pdo->prepare('SELECT id,name,price FROM menu_items WHERE id=:id AND restaurant_id=:tenant AND is_available=1');
+            $m->execute(['id'=>$menuId,'tenant'=>$tenantId]); $item=$m->fetch();
+            if(!$item) throw new InvalidArgumentException('Menu item is unavailable.');
+            $existing=$pdo->prepare('SELECT id,quantity FROM order_items WHERE restaurant_id=:tenant AND order_id=:order AND menu_item_id=:menu LIMIT 1');
+            $existing->execute(['tenant'=>$tenantId,'order'=>$orderId,'menu'=>$menuId]); $line=$existing->fetch();
+            if($line) {
+                $newQty=(float)$line['quantity']+$qty;
+                if($newQty>99) throw new InvalidArgumentException('Maximum quantity per item is 99.');
+                $pdo->prepare('UPDATE order_items SET quantity=:qty,line_total=:total WHERE id=:id AND restaurant_id=:tenant')->execute(['qty'=>$newQty,'total'=>$newQty*(float)$item['price'],'id'=>$line['id'],'tenant'=>$tenantId]);
+            } else {
+                $pdo->prepare('INSERT INTO order_items (restaurant_id,order_id,menu_item_id,item_name,quantity,unit_price,line_total) VALUES (:tenant,:order,:menu,:name,:qty,:price,:total)')
+                    ->execute(['tenant'=>$tenantId,'order'=>$orderId,'menu'=>$menuId,'name'=>$item['name'],'qty'=>$qty,'price'=>$item['price'],'total'=>$qty*(float)$item['price']]);
+            }
+        } elseif($operation==='quantity' || $operation==='remove') {
+            $itemId=filter_var($input['item_id']??null,FILTER_VALIDATE_INT);
+            if(!$itemId) throw new InvalidArgumentException('Order item is invalid.');
+            $lineQ=$pdo->prepare('SELECT id,quantity,unit_price FROM order_items WHERE id=:id AND order_id=:order AND restaurant_id=:tenant');
+            $lineQ->execute(['id'=>$itemId,'order'=>$orderId,'tenant'=>$tenantId]); $line=$lineQ->fetch();
+            if(!$line) throw new InvalidArgumentException('Order item not found.');
+            $qty=$operation==='remove'?0:filter_var($input['quantity']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>99]]);
+            if($qty===false || $qty===null) throw new InvalidArgumentException('Quantity must be between 1 and 99.');
+            if($qty===0) $pdo->prepare('DELETE FROM order_items WHERE id=:id AND restaurant_id=:tenant')->execute(['id'=>$itemId,'tenant'=>$tenantId]);
+            else $pdo->prepare('UPDATE order_items SET quantity=:qty,line_total=:total WHERE id=:id AND restaurant_id=:tenant')->execute(['qty'=>$qty,'total'=>$qty*(float)$line['unit_price'],'id'=>$itemId,'tenant'=>$tenantId]);
+        } else {
+            $notes=trim((string)($input['notes']??''));
+            if(mb_strlen($notes)>2000) throw new InvalidArgumentException('Order notes are too long.');
+            $pdo->prepare('UPDATE orders SET notes=:notes WHERE id=:id AND restaurant_id=:tenant')->execute(['notes'=>$notes,'id'=>$orderId,'tenant'=>$tenantId]);
+        }
+        $sum=$pdo->prepare('SELECT COALESCE(SUM(line_total),0) FROM order_items WHERE restaurant_id=:tenant AND order_id=:order');
+        $sum->execute(['tenant'=>$tenantId,'order'=>$orderId]); $subtotal=round((float)$sum->fetchColumn(),2);
+        if($subtotal<=0) throw new InvalidArgumentException('An order must contain at least one item. Use Void for an empty order.');
+        $discount=min($subtotal,(float)$order['discount']); $tax=(float)$order['tax']; $total=round(max(0,$subtotal-$discount+$tax),2);
+        $pdo->prepare('UPDATE orders SET subtotal=:subtotal,discount=:discount,total=:total WHERE id=:id AND restaurant_id=:tenant')
+            ->execute(['subtotal'=>$subtotal,'discount'=>$discount,'total'=>$total,'id'=>$orderId,'tenant'=>$tenantId]);
+        restora_audit($pdo,$tenantId,(int)$user['id'],'order.edited','order',$orderId,['operation'=>$operation,'total'=>$total]);
+        $pdo->commit();
+        restora_json(['ok'=>true,'order_id'=>$orderId,'subtotal'=>$subtotal,'total'=>$total]);
+    } catch(InvalidArgumentException $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        restora_json(['ok'=>false,'error'=>$e->getMessage()],422);
+    } catch(Throwable $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora order edit failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Order could not be updated.'],500);
+    }
+}
+
+if ($action === 'waiter-order-void' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager','waiter']);
+    restora_require_csrf();
+    $input=restora_body();
+    $orderId=filter_var($input['order_id']??null,FILTER_VALIDATE_INT);
+    if(!$orderId) restora_json(['ok'=>false,'error'=>'Order ID is invalid.'],422);
+    $pdo->beginTransaction();
+    try {
+        $q=$pdo->prepare('SELECT id,status,payment_status,created_by FROM orders WHERE id=:id AND restaurant_id=:tenant FOR UPDATE');
+        $q->execute(['id'=>$orderId,'tenant'=>$tenantId]); $order=$q->fetch();
+        if(!$order) throw new InvalidArgumentException('Order not found.');
+        if($user['role']==='waiter' && ((int)$order['created_by']!==(int)$user['id'] || $order['status']!=='new')) throw new InvalidArgumentException('Waiters may void only their own orders that are still new.');
+        if($user['role']!=='waiter' && !in_array($order['status'],['new','accepted','preparing','ready'],true)) throw new InvalidArgumentException('This order can no longer be voided.');
+        if($order['payment_status']!=='unpaid') throw new InvalidArgumentException('Orders with recorded payments cannot be voided. Ask a manager to process a refund.');
+        $pay=$pdo->prepare('SELECT COUNT(*) FROM payments WHERE restaurant_id=:tenant AND order_id=:order');
+        $pay->execute(['tenant'=>$tenantId,'order'=>$orderId]);
+        if((int)$pay->fetchColumn()>0) throw new InvalidArgumentException('Orders with payments cannot be voided.');
+        $pdo->prepare('UPDATE orders SET status="cancelled" WHERE id=:id AND restaurant_id=:tenant')->execute(['id'=>$orderId,'tenant'=>$tenantId]);
+        restora_audit($pdo,$tenantId,(int)$user['id'],'order.voided','order',$orderId,['previous_status'=>$order['status']]);
+        $pdo->commit();
+        restora_json(['ok'=>true,'order_id'=>$orderId,'status'=>'cancelled']);
+    } catch(InvalidArgumentException $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        restora_json(['ok'=>false,'error'=>$e->getMessage()],422);
+    } catch(Throwable $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Restora order void failed: '.$e->getMessage());
+        restora_json(['ok'=>false,'error'=>'Order could not be voided.'],500);
+    }
+}
+
 if ($action === 'waiter-orders' && $method === 'GET') {
     $user=restora_require_user($pdo,$tenantId,['owner','manager','waiter']);
     $history=(($_GET['view']??'active')==='history');
