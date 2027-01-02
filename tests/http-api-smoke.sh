@@ -144,4 +144,4 @@ printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),t
 summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
 printf '%s' "$summary_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]!==1){fwrite(STDERR,"Tenant B owner summary has an unexpected order count.\\n"); exit(1);} foreach(($d["recent"]??[]) as $o){if(!str_starts_with($o["order_number"],"B-")){fwrite(STDERR,"Tenant B owner summary leaked a foreign order.\\n"); exit(1);}}'
 
-echo "PASS: login, POS, Kitchen, QR ordering, customer tracking isolation, partial/final payments, idempotent retry, overpayment rejection, accurate owner collected/outstanding totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
+echo "PASS: login, POS, Kitchen, QR ordering, customer tracking, waiter table management and order history, occupied-table protection, partial/final payments, idempotent retry, overpayment rejection, owner totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
