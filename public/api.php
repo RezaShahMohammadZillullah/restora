@@ -178,6 +178,108 @@ if ($action === 'orders' && $method === 'POST') {
     }
 }
 
+if ($action === 'tables' && $method === 'GET') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager','cashier','waiter','kitchen']);
+    $stmt = $pdo->prepare(
+        'SELECT t.id,t.table_name,t.capacity,t.is_active,
+                o.id AS current_order_id,o.order_number,o.status AS order_status,o.total AS order_total
+         FROM restaurant_tables t
+         LEFT JOIN orders o ON o.restaurant_id=t.restaurant_id AND o.table_label=t.table_name
+              AND o.status IN ("new","accepted","preparing","ready")
+         WHERE t.restaurant_id=:tenant
+         ORDER BY t.is_active DESC,t.table_name'
+    );
+    $stmt->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'tables'=>$stmt->fetchAll()]);
+}
+
+if ($action === 'tables' && $method === 'POST') {
+    $user = restora_require_user($pdo, $tenantId, ['owner','manager']);
+    restora_require_csrf();
+    $input = restora_body();
+    $name = trim((string)($input['table_name'] ?? ''));
+    $capacity = filter_var($input['capacity'] ?? 2, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>40]]);
+    if ($name === '' || strlen($name)>40 || !$capacity) restora_json(['ok'=>false,'error'=>'Enter a table name (max 40 characters) and valid seat count.'],422);
+    try {
+        $stmt=$pdo->prepare('INSERT INTO restaurant_tables (restaurant_id,table_name,capacity) VALUES (:tenant,:name,:capacity)');
+        $stmt->execute(['tenant'=>$tenantId,'name'=>$name,'capacity'=>$capacity]);
+        $id=(int)$pdo->lastInsertId();
+        restora_audit($pdo,$tenantId,(int)$user['id'],'table.created','table',$id,['table_name'=>$name,'capacity'=>$capacity]);
+        restora_json(['ok'=>true,'table'=>['id'=>$id,'table_name'=>$name,'capacity'=>$capacity,'is_active'=>1]],201);
+    } catch (PDOException $e) {
+        if ((string)$e->getCode()==='23000') restora_json(['ok'=>false,'error'=>'A table with this name already exists.'],409);
+        throw $e;
+    }
+}
+
+if ($action === 'table-update' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['table_id']??null,FILTER_VALIDATE_INT);
+    $name=trim((string)($input['table_name']??''));
+    $capacity=filter_var($input['capacity']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>40]]);
+    if(!$id || $name==='' || strlen($name)>40 || !$capacity) restora_json(['ok'=>false,'error'=>'Table details are invalid.'],422);
+    try {
+        $stmt=$pdo->prepare('UPDATE restaurant_tables SET table_name=:name,capacity=:capacity WHERE id=:id AND restaurant_id=:tenant AND is_active=1');
+        $stmt->execute(['name'=>$name,'capacity'=>$capacity,'id'=>$id,'tenant'=>$tenantId]);
+        if($stmt->rowCount()!==1) restora_json(['ok'=>false,'error'=>'Table not found or unchanged.'],404);
+        restora_audit($pdo,$tenantId,(int)$user['id'],'table.updated','table',$id,['table_name'=>$name,'capacity'=>$capacity]);
+        restora_json(['ok'=>true]);
+    } catch(PDOException $e) {
+        if((string)$e->getCode()==='23000') restora_json(['ok'=>false,'error'=>'A table with this name already exists.'],409);
+        throw $e;
+    }
+}
+
+if ($action === 'table-deactivate' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['table_id']??null,FILTER_VALIDATE_INT);
+    if(!$id) restora_json(['ok'=>false,'error'=>'Table ID is invalid.'],422);
+    $stmt=$pdo->prepare('SELECT table_name FROM restaurant_tables WHERE id=:id AND restaurant_id=:tenant AND is_active=1');
+    $stmt->execute(['id'=>$id,'tenant'=>$tenantId]);
+    $table=$stmt->fetch();
+    if(!$table) restora_json(['ok'=>false,'error'=>'Table not found.'],404);
+    $active=$pdo->prepare('SELECT id FROM orders WHERE restaurant_id=:tenant AND table_label=:name AND status IN ("new","accepted","preparing","ready") LIMIT 1');
+    $active->execute(['tenant'=>$tenantId,'name'=>$table['table_name']]);
+    if($active->fetch()) restora_json(['ok'=>false,'error'=>'This table has an active order. Complete the order before deactivating it.'],409);
+    $pdo->prepare('UPDATE restaurant_tables SET is_active=0 WHERE id=:id AND restaurant_id=:tenant')->execute(['id'=>$id,'tenant'=>$tenantId]);
+    restora_audit($pdo,$tenantId,(int)$user['id'],'table.deactivated','table',$id,['table_name'=>$table['table_name']]);
+    restora_json(['ok'=>true]);
+}
+
+if ($action === 'waiter-orders' && $method === 'GET') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager','waiter']);
+    $history=(($_GET['view']??'active')==='history');
+    $where=$history ? 'o.status IN ("served","cancelled")' : 'o.status IN ("new","accepted","preparing","ready")';
+    $params=['tenant'=>$tenantId];
+    $scope='';
+    if($user['role']==='waiter') {$scope=' AND o.created_by=:user';$params['user']=(int)$user['id'];}
+    $stmt=$pdo->prepare(
+        'SELECT o.id,o.order_number,o.order_type,o.table_label,o.status,o.payment_status,o.total,o.notes,o.created_at,
+                i.item_name,i.quantity,i.unit_price,i.line_total
+         FROM orders o LEFT JOIN order_items i ON i.restaurant_id=o.restaurant_id AND i.order_id=o.id
+         WHERE o.restaurant_id=:tenant AND '.$where.$scope.'
+         ORDER BY o.created_at DESC,o.id DESC LIMIT 250'
+    );
+    $stmt->execute($params);
+    $orders=[];
+    foreach($stmt->fetchAll() as $row){
+        $id=(int)$row['id'];
+        if(!isset($orders[$id])) $orders[$id]=[
+            'id'=>$id,'order_number'=>$row['order_number'],'order_type'=>$row['order_type'],
+            'table_label'=>$row['table_label'],'status'=>$row['status'],'payment_status'=>$row['payment_status'],
+            'total'=>$row['total'],'notes'=>$row['notes'],'created_at'=>$row['created_at'],'items'=>[]
+        ];
+        if($row['item_name']!==null) $orders[$id]['items'][]=[
+            'name'=>$row['item_name'],'quantity'=>$row['quantity'],'unit_price'=>$row['unit_price'],'line_total'=>$row['line_total']
+        ];
+    }
+    restora_json(['ok'=>true,'orders'=>array_values($orders)]);
+}
+
 if ($action === 'public-menu' && $method === 'GET') {
     $stmt = $pdo->prepare(
         'SELECT c.id AS category_id, c.name AS category_name, m.id, m.name, m.description, m.price, m.image_path
