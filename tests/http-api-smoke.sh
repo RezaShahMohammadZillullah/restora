@@ -68,6 +68,22 @@ curl -fsS -H 'Host: a.test' "http://127.0.0.1:8080/api/public-order-status?key=$
 other_tenant_code="$(curl -sS -o /tmp/restora-other-tenant.json -w '%{http_code}' -H 'Host: b.test' "http://127.0.0.1:8080/api/public-order-status?key=$QR_KEY")"
 if [[ "$other_tenant_code" != "404" ]]; then echo "Cross-tenant customer status lookup was not rejected (HTTP $other_tenant_code)"; exit 1; fi
 
+# Waiter app: authenticated waiter creates a table order with instructions; Kitchen receives it.
+WAITER_COOKIE="/tmp/restora-waiter-cookie.txt"
+WAITER_EMAIL="$(php -r '$f=json_decode(file_get_contents(sys_get_temp_dir()."/restora-fixtures.json"),true); echo $f["waiter_email"];')"
+waiter_csrf="$(curl -fsS -c "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/csrf | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
+waiter_login="$(curl -fsS -b "$WAITER_COOKIE" -c "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"email":"%s","password":"%s"}' "$WAITER_EMAIL" "$PASSWORD")" http://127.0.0.1:8080/api/login)"
+waiter_csrf="$(printf '%s' "$waiter_login" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(($d["user"]["role"]??"")!=="waiter") exit(2); echo $d["csrf_token"] ?? "";')"
+if [[ -z "$waiter_csrf" ]]; then echo "Waiter account login or role check failed"; exit 1; fi
+waiter_menu="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/menu)"
+printf '%s' "$waiter_menu" | ITEM_ID="$ITEM_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("ITEM_ID"); foreach(($d["items"]??[]) as $i){if((int)$i["id"]===$id) exit(0);} fwrite(STDERR,"Waiter menu did not load.\\n"); exit(1);'
+waiter_body="$(printf '{"order_type":"dine_in","table_label":"Table W7","notes":"No onion, less spicy","idempotency_key":"00000000-0000-4000-8000-000000000021","items":[{"menu_item_id":%s,"quantity":1}]}' "$ITEM_ID")"
+waiter_order="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$waiter_body" http://127.0.0.1:8080/api/orders)"
+WAITER_ORDER_ID="$(printf '%s' "$waiter_order" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["order"]["id"];')"
+if [[ -z "$WAITER_ORDER_ID" ]]; then echo "Waiter order creation failed"; exit 1; fi
+kitchen_waiter="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/kitchen)"
+printf '%s' "$kitchen_waiter" | WAITER_ORDER_ID="$WAITER_ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("WAITER_ORDER_ID"); foreach(($d["tickets"]??[]) as $t){if((int)$t["id"]===$id){if(($t["order_notes"]??"")!=="No onion, less spicy" || ($t["table_label"]??"")!=="Table W7"){fwrite(STDERR,"Waiter instructions or table did not reach Kitchen.\\n");exit(1);}exit(0);}} fwrite(STDERR,"Waiter order did not reach Kitchen.\\n");exit(1);'
+
 # Payment ledger: partial payment, idempotent retry, final settlement, and overpayment rejection.
 payment_key="00000000-0000-4000-8000-000000000011"
 payment_body="$(printf '{"order_id":%s,"amount":50,"method":"cash","idempotency_key":"%s"}' "$ORDER_ID" "$payment_key")"
