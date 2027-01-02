@@ -64,6 +64,12 @@ CASHIER_COOKIE="/tmp/restora-cashier-cookie.txt"
 cashier_csrf="$(curl -fsS -c "$CASHIER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/csrf | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
 cashier_login="$(curl -fsS -b "$CASHIER_COOKIE" -c "$CASHIER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $cashier_csrf" -H 'Content-Type: application/json' -d '{"email":"cashier-ci@a.test","password":"ci-cashier-reset-password-456"}' http://127.0.0.1:8080/api/login)"
 printf '%s' "$cashier_login" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(($d["user"]["role"]??"")!=="cashier") exit(1);'
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"password":"ci-cashier-final-password-789"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-password >/dev/null
+old_session_code="$(curl -sS -o /tmp/restora-cashier-old-session.json -w '%{http_code}' -b "$CASHIER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/me)"
+if [[ "$old_session_code" != "401" ]]; then echo "Staff password reset did not revoke the previous session (HTTP $old_session_code)"; exit 1; fi
+cashier_csrf="$(curl -fsS -b "$CASHIER_COOKIE" -c "$CASHIER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/csrf | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
+cashier_login="$(curl -fsS -b "$CASHIER_COOKIE" -c "$CASHIER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $cashier_csrf" -H 'Content-Type: application/json' -d '{"email":"cashier-ci@a.test","password":"ci-cashier-final-password-789"}' http://127.0.0.1:8080/api/login)"
+printf '%s' "$cashier_login" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(($d["user"]["role"]??"")!=="cashier") exit(1);'
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"status":"disabled"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-status >/dev/null
 curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"user_id":%s,"status":"active"}' "$STAFF_ID")" http://127.0.0.1:8080/api/staff-status >/dev/null
 
