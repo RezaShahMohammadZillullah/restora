@@ -46,8 +46,16 @@ jobs:
           RESTORA_TEST_DB_USER: root
           RESTORA_TEST_DB_PASS: root
         run: php tests/installer-http-smoke.php
-      - name: Check HTTP smoke test shell syntax
-        run: bash -n tests/http-api-smoke.sh
+      - name: Test SQL backup and restore rehearsal
+        env:
+          RESTORA_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=restora_test;charset=utf8mb4
+          RESTORA_TEST_DB_USER: root
+          RESTORA_TEST_DB_PASS: root
+        run: php tests/database-restore-rehearsal.php
+      - name: Check shell script syntax
+        run: |
+          bash -n tests/http-api-smoke.sh
+          bash -n scripts/build-cpanel-package.sh
       - name: Check browser JavaScript syntax
         run: |
           node --check public/assets/app.js
