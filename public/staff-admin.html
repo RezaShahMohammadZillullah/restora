@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#123b32"><title>Staff Management · Restora</title><link rel="stylesheet" href="/assets/app.css">
+<style>.staff-grid{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:16px}.staff-form label{display:block;margin:12px 0 5px;font-weight:600}.staff-form input,.staff-form select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cad8d0;border-radius:8px;font:inherit}.staff-table{width:100%;border-collapse:collapse}.staff-table th,.staff-table td{text-align:left;padding:10px;border-bottom:1px solid #e5ece8;font-size:14px}.staff-error{color:#a12b20}.staff-muted{color:#60746a;font-size:13px}@media(max-width:800px){.staff-grid{grid-template-columns:1fr}.staff-table{display:block;overflow-x:auto}}
+</style></head><body>
+<header class="topbar"><a class="brand" href="/">restora<span>.</span></a><nav><a class="button ghost" href="/">POS</a><a class="button ghost" href="/menu-admin.html">Menu</a><a class="button ghost" href="/owner.html">Reports</a></nav></header>
+<main class="shell"><section class="welcome"><div><div class="eyebrow">RESTAURANT OPERATIONS</div><h1>Staff management</h1><p id="staffStatus" class="muted">Checking access…</p></div><button id="staffRefresh" class="button ghost">Refresh</button></section>
+<section id="staffDenied" class="panel hidden"><h2>Access restricted</h2><p>Sign in as the restaurant owner or manager from the POS workspace.</p><a class="button primary" href="/">Open workspace</a></section>
+<section id="staffApp" class="staff-grid hidden">
+<section class="panel"><h2>Add staff account</h2><p class="staff-muted">Use a unique email and a temporary password of at least 12 characters. Share credentials securely with the staff member.</p><p id="staffFormMessage" class="staff-error" role="status"></p>
+<form id="staffForm" class="staff-form"><label>Full name</label><input name="full_name" maxlength="160" required><label>Email</label><input name="email" type="email" required><label>Role</label><select name="role" id="staffRole"><option value="cashier">Cashier</option><option value="waiter">Waiter</option><option value="kitchen">Kitchen</option><option value="manager" id="managerRole" hidden>Manager</option></select><label>Temporary password (12+ characters)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"><button class="button primary wide" type="submit">Create staff account</button></form>
+</section>
+<section class="panel"><h2>Restaurant staff</h2><div id="staffList"></div></section>
+</section></main><script src="/assets/staff-admin.js" defer></script></body></html>
