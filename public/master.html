@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Restora Master Server</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+.master-shell{max-width:1120px;margin:36px auto;padding:0 18px}.master-card{background:#fff;border:1px solid #dce8e2;border-radius:16px;padding:22px;margin:16px 0;box-shadow:0 8px 30px #173b2b0b}.master-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.master-grid label{display:block;font-weight:600;font-size:13px;margin-bottom:5px}.master-grid input{width:100%;box-sizing:border-box;border:1px solid #cbd8d1;border-radius:9px;padding:11px;font:inherit}.master-btn{border:0;border-radius:9px;padding:11px 16px;background:#08734e;color:#fff;font-weight:700;cursor:pointer}.master-btn.secondary{background:#e7f2ec;color:#145b40}.master-table{width:100%;border-collapse:collapse}.master-table th,.master-table td{text-align:left;padding:11px;border-bottom:1px solid #e4ece7;font-size:14px}.master-status{font-weight:700}.master-error{color:#a12b20;background:#fff1ee;padding:10px;border-radius:8px}.master-muted{color:#61746b;font-size:13px}@media(max-width:700px){.master-grid{grid-template-columns:1fr}.master-table{display:block;overflow-x:auto}}
+</style>
+</head>
+<body>
+<main class="master-shell">
+<header><h1>Restora Master Server</h1><p class="master-muted">Manage restaurant workspaces and owner access from one central server.</p></header>
+<section class="master-card" id="master-login-panel">
+<h2>Platform administrator sign in</h2><p id="master-login-error" class="master-error" hidden></p>
+<form id="master-login-form" class="master-grid">
+<div><label for="master-email">Administrator email</label><input id="master-email" type="email" autocomplete="username" required></div>
+<div><label for="master-password">Password</label><input id="master-password" type="password" autocomplete="current-password" required></div>
+<div><button class="master-btn" type="submit">Sign in</button></div>
+</form>
+</section>
+<section id="master-dashboard" hidden>
+<div class="master-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+<div><h2 style="margin:0">Restaurant workspaces</h2><p class="master-muted" id="master-admin-label"></p></div>
+<button class="master-btn secondary" id="master-logout" type="button">Sign out</button>
+</div>
+<section class="master-card">
+<h2>Add a restaurant</h2><p id="master-create-error" class="master-error" hidden></p>
+<form id="master-create-form" class="master-grid">
+<div><label for="restaurant-name">Restaurant name</label><input id="restaurant-name" required maxlength="160"></div>
+<div><label for="restaurant-domain">Restaurant subdomain</label><input id="restaurant-domain" placeholder="restaurant.example.com" required maxlength="253"></div>
+<div><label for="restaurant-owner">Owner full name</label><input id="restaurant-owner" required maxlength="160"></div>
+<div><label for="restaurant-email">Owner email</label><input id="restaurant-email" type="email" required></div>
+<div><label for="restaurant-password">Temporary owner password (12+ characters)</label><input id="restaurant-password" type="password" minlength="12" required autocomplete="new-password"></div>
+<div style="align-self:end"><button class="master-btn" type="submit">Create restaurant workspace</button></div>
+</form>
+</section>
+<section class="master-card">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>Registered restaurants</h2><button class="master-btn secondary" id="master-refresh" type="button">Refresh</button></div>
+<p id="master-list-error" class="master-error" hidden></p>
+<div id="master-restaurant-list"></div>
+</section>
+</section>
+</main>
+<script src="/assets/master.js" defer></script>
+</body></html>
