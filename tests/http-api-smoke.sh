@@ -111,8 +111,6 @@ unchanged_code="$(curl -sS -o /tmp/restora-table-unchanged.json -w '%{http_code}
 if [[ "$unchanged_code" != "200" ]]; then echo "No-change table save did not succeed (HTTP $unchanged_code)"; exit 1; fi
 waiter_table_write_code="$(curl -sS -o /tmp/restora-waiter-table-write.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d '{"table_name":"Forbidden table","capacity":2}' http://127.0.0.1:8080/api/tables)"
 if [[ "$waiter_table_write_code" != "403" ]]; then echo "Waiter was able to manage restaurant tables (HTTP $waiter_table_write_code)"; exit 1; fi
-waiter_void="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
-printf '%s' "$waiter_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
 
 
 
@@ -164,5 +162,8 @@ inventory_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/
 printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); $names=array_column($d["items"]??[],"name"); if(empty($d["ok"]) || in_array("Test Rice",$names,true) || !in_array("B Flour",$names,true)){fwrite(STDERR,"Tenant B inventory is missing its own item or leaked tenant A inventory.\\n"); exit(1);}'
 summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
 printf '%s' "$summary_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]!==1){fwrite(STDERR,"Tenant B owner summary has an unexpected order count.\\n"); exit(1);} foreach(($d["recent"]??[]) as $o){if(!str_starts_with($o["order_number"],"B-")){fwrite(STDERR,"Tenant B owner summary leaked a foreign order.\\n"); exit(1);}}'
+
+waiter_void="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
+printf '%s' "$waiter_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
 
 echo "PASS: login, POS, Kitchen, QR ordering, customer tracking, waiter table management, order history/edit/void, occupied-table protection, partial/final payments, idempotent retry, overpayment rejection, owner totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
