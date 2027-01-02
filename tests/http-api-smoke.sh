@@ -68,6 +68,10 @@ curl -fsS -H 'Host: a.test' "http://127.0.0.1:8080/api/public-order-status?key=$
 other_tenant_code="$(curl -sS -o /tmp/restora-other-tenant.json -w '%{http_code}' -H 'Host: b.test' "http://127.0.0.1:8080/api/public-order-status?key=$QR_KEY")"
 if [[ "$other_tenant_code" != "404" ]]; then echo "Cross-tenant customer status lookup was not rejected (HTTP $other_tenant_code)"; exit 1; fi
 
+# Table management: owner creates a four-seat table before waiter service.
+table_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"table_name":"Table W7","capacity":4}' http://127.0.0.1:8080/api/tables)"
+TABLE_ID="$(printf '%s' "$table_create" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["table"]["capacity"]!==4) exit(2); echo $d["table"]["id"];')"
+if [[ -z "$TABLE_ID" ]]; then echo "Owner could not create restaurant table"; exit 1; fi
 # Waiter app: authenticated waiter creates a table order with instructions; Kitchen receives it.
 WAITER_COOKIE="/tmp/restora-waiter-cookie.txt"
 WAITER_EMAIL="$(php -r '$f=json_decode(file_get_contents(sys_get_temp_dir()."/restora-fixtures.json"),true); echo $f["waiter_email"];')"
@@ -76,6 +80,8 @@ waiter_login="$(curl -fsS -b "$WAITER_COOKIE" -c "$WAITER_COOKIE" -H 'Host: a.te
 waiter_csrf="$(printf '%s' "$waiter_login" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(($d["user"]["role"]??"")!=="waiter") exit(2); echo $d["csrf_token"] ?? "";')"
 if [[ -z "$waiter_csrf" ]]; then echo "Waiter account login or role check failed"; exit 1; fi
 waiter_menu="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/menu)"
+waiter_tables="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/tables)"
+printf '%s' "$waiter_tables" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["tables"]??[]) as $t){if(($t["table_name"]??"")==="Table W7" && (int)$t["capacity"]===4) exit(0);} fwrite(STDERR,"Waiter cannot see the tenant table list.\\n"); exit(1);'
 printf '%s' "$waiter_menu" | ITEM_ID="$ITEM_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("ITEM_ID"); foreach(($d["items"]??[]) as $i){if((int)$i["id"]===$id) exit(0);} fwrite(STDERR,"Waiter menu did not load.\\n"); exit(1);'
 waiter_body="$(printf '{"order_type":"dine_in","table_label":"Table W7","notes":"No onion, less spicy","idempotency_key":"00000000-0000-4000-8000-000000000021","items":[{"menu_item_id":%s,"quantity":1}]}' "$ITEM_ID")"
 waiter_order="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$waiter_body" http://127.0.0.1:8080/api/orders)"
@@ -83,6 +89,13 @@ WAITER_ORDER_ID="$(printf '%s' "$waiter_order" | php -r '$d=json_decode(stream_g
 if [[ -z "$WAITER_ORDER_ID" ]]; then echo "Waiter order creation failed"; exit 1; fi
 kitchen_waiter="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/kitchen)"
 printf '%s' "$kitchen_waiter" | WAITER_ORDER_ID="$WAITER_ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("WAITER_ORDER_ID"); foreach(($d["tickets"]??[]) as $t){if((int)$t["id"]===$id){if(($t["order_notes"]??"")!=="No onion, less spicy" || ($t["table_label"]??"")!=="Table W7"){fwrite(STDERR,"Waiter instructions or table did not reach Kitchen.\\n");exit(1);}exit(0);}} fwrite(STDERR,"Waiter order did not reach Kitchen.\\n");exit(1);'
+waiter_history="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/waiter-orders?view=active)"
+printf '%s' "$waiter_history" | WAITER_ORDER_ID="$WAITER_ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("WAITER_ORDER_ID"); foreach(($d["orders"]??[]) as $o){if((int)$o["id"]===$id && count($o["items"])===1) exit(0);} fwrite(STDERR,"Waiter active order history did not return the created order.\\n"); exit(1);'
+occupied_tables="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/tables)"
+printf '%s' "$occupied_tables" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["tables"]??[]) as $t){if(($t["table_name"]??"")==="Table W7" && !empty($t["current_order_id"])) exit(0);} fwrite(STDERR,"Table occupancy was not reflected.\\n"); exit(1);'
+deactivate_code="$(curl -sS -o /tmp/restora-table-deactivate.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"table_id":%s}' "$TABLE_ID")" http://127.0.0.1:8080/api/table-deactivate)"
+if [[ "$deactivate_code" != "409" ]]; then echo "Table with active order was deactivated (HTTP $deactivate_code)"; exit 1; fi
+
 
 # Payment ledger: partial payment, idempotent retry, final settlement, and overpayment rejection.
 payment_key="00000000-0000-4000-8000-000000000011"
