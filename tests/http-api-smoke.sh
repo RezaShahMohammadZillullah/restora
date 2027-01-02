@@ -91,6 +91,17 @@ kitchen_waiter="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080
 printf '%s' "$kitchen_waiter" | WAITER_ORDER_ID="$WAITER_ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("WAITER_ORDER_ID"); foreach(($d["tickets"]??[]) as $t){if((int)$t["id"]===$id){if(($t["order_notes"]??"")!=="No onion, less spicy" || ($t["table_label"]??"")!=="Table W7"){fwrite(STDERR,"Waiter instructions or table did not reach Kitchen.\\n");exit(1);}exit(0);}} fwrite(STDERR,"Waiter order did not reach Kitchen.\\n");exit(1);'
 waiter_history="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/waiter-orders?view=active)"
 printf '%s' "$waiter_history" | WAITER_ORDER_ID="$WAITER_ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); $id=(int)getenv("WAITER_ORDER_ID"); foreach(($d["orders"]??[]) as $o){if((int)$o["id"]===$id && count($o["items"])===1) exit(0);} fwrite(STDERR,"Waiter active order history did not return the created order.\\n"); exit(1);'
+# Waiter may add an available menu item and adjust a line quantity while the order is unpaid and not in preparation.
+waiter_add_item="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"add","menu_item_id":%s,"quantity":1}' "$WAITER_ORDER_ID" "$ITEM_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+printf '%s' "$waiter_add_item" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (float)$d["total"]<=0) exit(1);'
+waiter_line="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/waiter-orders?view=active)"
+WAITER_LINE_ID="$(printf '%s' "$waiter_line" | WAITER_ORDER_ID="$WAITER_ORDER_ID" php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["orders"]??[]) as $o){if((int)$o["id"]===(int)getenv("WAITER_ORDER_ID")){echo $o["items"][0]["id"];exit(0);}}exit(1);')"
+if [[ -z "$WAITER_LINE_ID" ]]; then echo "Could not retrieve waiter order line ID"; exit 1; fi
+waiter_quantity="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"quantity","item_id":%s,"quantity":3}' "$WAITER_ORDER_ID" "$WAITER_LINE_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+printf '%s' "$waiter_quantity" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(1);'
+waiter_void="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
+printf '%s' "$waiter_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
+
 occupied_tables="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/tables)"
 printf '%s' "$occupied_tables" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["tables"]??[]) as $t){if(($t["table_name"]??"")==="Table W7" && !empty($t["current_order_id"])) exit(0);} fwrite(STDERR,"Table occupancy was not reflected.\\n"); exit(1);'
 deactivate_code="$(curl -sS -o /tmp/restora-table-deactivate.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"table_id":%s}' "$TABLE_ID")" http://127.0.0.1:8080/api/table-deactivate)"
@@ -153,4 +164,4 @@ printf '%s' "$inventory_b" | php -r '$d=json_decode(stream_get_contents(STDIN),t
 summary_b="$(curl -fsS -b "$COOKIE_B" -H 'Host: b.test' http://127.0.0.1:8080/api/owner-summary)"
 printf '%s' "$summary_b" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || (int)$d["today"]["order_count"]!==1){fwrite(STDERR,"Tenant B owner summary has an unexpected order count.\\n"); exit(1);} foreach(($d["recent"]??[]) as $o){if(!str_starts_with($o["order_number"],"B-")){fwrite(STDERR,"Tenant B owner summary leaked a foreign order.\\n"); exit(1);}}'
 
-echo "PASS: login, POS, Kitchen, QR ordering, customer tracking, waiter table management and order history, occupied-table protection, partial/final payments, idempotent retry, overpayment rejection, owner totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
+echo "PASS: login, POS, Kitchen, QR ordering, customer tracking, waiter table management, order history/edit/void, occupied-table protection, partial/final payments, idempotent retry, overpayment rejection, owner totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
