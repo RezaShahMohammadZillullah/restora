@@ -44,6 +44,18 @@ login="$(curl -fsS -b "$COOKIE" -c "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token:
 csrf="$(printf '%s' "$login" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["csrf_token"] ?? "";')"
 if [[ -z "$csrf" ]]; then echo "Login did not return a CSRF token"; exit 1; fi
 
+# Owner menu management: category creation, item create/update, and availability.
+menu_admin="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/menu-admin)"
+printf '%s' "$menu_admin" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || !isset($d["categories"],$d["items"])) exit(1);'
+category_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d '{"name":"CI Menu Category","sort_order":2}' http://127.0.0.1:8080/api/menu-category)"
+CATEGORY_ID="$(printf '%s' "$category_create" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["category"]["id"];')"
+menu_item_create="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"name":"CI Test Dish","category_id":%s,"description":"Menu management smoke test","price":125.50,"is_available":true}' "$CATEGORY_ID")" http://127.0.0.1:8080/api/menu-item)"
+MENU_ITEM_ID="$(printf '%s' "$menu_item_create" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["item_id"];')"
+menu_item_update="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"item_id":%s,"name":"CI Test Dish Updated","category_id":%s,"description":"Updated menu smoke test","price":150,"is_available":true}' "$MENU_ITEM_ID" "$CATEGORY_ID")" http://127.0.0.1:8080/api/menu-item)"
+printf '%s' "$menu_item_update" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(1);'
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"item_id":%s,"is_available":false}' "$MENU_ITEM_ID")" http://127.0.0.1:8080/api/menu-item-availability >/dev/null
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"item_id":%s,"is_available":true}' "$MENU_ITEM_ID")" http://127.0.0.1:8080/api/menu-item-availability >/dev/null
+
 pos_body="$(printf '{"order_type":"dine_in","table_label":"T1","idempotency_key":"00000000-0000-4000-8000-000000000001","items":[{"menu_item_id":%s,"quantity":2}]}' "$ITEM_ID")"
 pos="$(curl -fsS -b "$COOKIE" -c "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$pos_body" http://127.0.0.1:8080/api/orders)"
 ORDER_ID="$(printf '%s' "$pos" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["order"]["id"];')"
