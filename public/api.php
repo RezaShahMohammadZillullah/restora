@@ -220,7 +220,8 @@ if ($action === 'menu-item' && $method === 'POST') {
     $user=restora_require_user($pdo,$tenantId,['owner','manager']);
     restora_require_csrf();
     $input=restora_body();
-    $id=filter_var($input['item_id']??null,FILTER_VALIDATE_INT);
+    $idRaw=$input['item_id']??null;
+    $id=($idRaw===null || $idRaw==='')?null:filter_var($idRaw,FILTER_VALIDATE_INT);
     $name=trim((string)($input['name']??''));
     $description=trim((string)($input['description']??''));
     $priceRaw=$input['price']??null;
