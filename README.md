@@ -3,7 +3,7 @@
 PHP/MySQL multi-tenant restaurant operations platform, designed for dedicated cPanel subdomains.
 
 ## Current branch status
-The foundation branch includes a central Master Server administrator, restaurant tenant provisioning and suspension, owner/staff authentication, menu category/item management, tenant-scoped POS and payment APIs, waiter ordering and table management, kitchen workflow, inventory tracking, QR/customer display, owner reports, a first-run cPanel installer, and CI integration tests. It is still a pre-release build: full browser end-to-end acceptance, payment-provider integration/reconciliation, security review, and a hosted cPanel restore rehearsal are not yet certified.
+The foundation branch includes a central Master Server administrator, restaurant tenant provisioning and suspension, owner/staff authentication and account management, menu category/item management, tenant-scoped POS and payment APIs, waiter ordering and table management, kitchen workflow, inventory tracking, QR/customer display, owner reports, a first-run cPanel installer, and CI integration tests. It is still a pre-release build: full browser end-to-end acceptance, payment-provider integration/reconciliation, security review, and a hosted cPanel restore rehearsal are not yet certified.
 
 ## Architecture
 - One central PHP application and MySQL database.
