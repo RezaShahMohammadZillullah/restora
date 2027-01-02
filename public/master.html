@@ -26,7 +26,7 @@
 <button class="master-btn secondary" id="master-logout" type="button">Sign out</button>
 </div>
 <section class="master-card">
-<h2>Add a restaurant</h2><p id="master-create-error" class="master-error" hidden></p>
+<h2>Add a restaurant</h2><p class="master-muted">First create the subdomain in cPanel, point its document root to this same Restora public/ directory, and enable SSL. Then enter that exact host below.</p><p id="master-create-error" class="master-error" hidden></p>
 <form id="master-create-form" class="master-grid">
 <div><label for="restaurant-name">Restaurant name</label><input id="restaurant-name" required maxlength="160"></div>
 <div><label for="restaurant-domain">Restaurant subdomain</label><input id="restaurant-domain" placeholder="restaurant.example.com" required maxlength="253"></div>
