@@ -231,7 +231,7 @@ if ($action === 'table-update' && $method === 'POST') {
     $name=trim((string)($input['table_name']??''));
     $capacity=filter_var($input['capacity']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>40]]);
     if(!$id || $name==='' || strlen($name)>40 || !$capacity) restora_json(['ok'=>false,'error'=>'Table details are invalid.'],422);
-    $current=$pdo->prepare('SELECT table_name FROM restaurant_tables WHERE id=:id AND restaurant_id=:tenant AND is_active=1');
+    $current=$pdo->prepare('SELECT table_name,capacity FROM restaurant_tables WHERE id=:id AND restaurant_id=:tenant AND is_active=1');
     $current->execute(['id'=>$id,'tenant'=>$tenantId]);
     $currentRow=$current->fetch();
     if(!$currentRow) restora_json(['ok'=>false,'error'=>'Table not found.'],404);
@@ -240,6 +240,7 @@ if ($action === 'table-update' && $method === 'POST') {
         $busy->execute(['tenant'=>$tenantId,'name'=>$currentRow['table_name']]);
         if($busy->fetch()) restora_json(['ok'=>false,'error'=>'An occupied table cannot be renamed until its active order is completed.'],409);
     }
+    if($currentRow['table_name']===$name && (int)$currentRow['capacity']===$capacity) restora_json(['ok'=>true,'unchanged'=>true]);
     try {
         $stmt=$pdo->prepare('UPDATE restaurant_tables SET table_name=:name,capacity=:capacity WHERE id=:id AND restaurant_id=:tenant AND is_active=1');
         $stmt->execute(['name'=>$name,'capacity'=>$capacity,'id'=>$id,'tenant'=>$tenantId]);
