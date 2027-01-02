@@ -23,6 +23,13 @@ Master routes do not accept a client-supplied tenant ID for authorization. The p
 
 Sessions are server-side PHP sessions with HttpOnly, SameSite=Lax cookies and session ID regeneration on login.
 
+## Menu management
+Owner/manager only:
+- GET /api/menu-admin — list categories and all menu items, including unavailable items.
+- POST /api/menu-category — create a category with name and optional sort_order.
+- POST /api/menu-item — create or update a menu item (item_id omitted for create); fields: name, category_id, description, price, is_available.
+- POST /api/menu-item-availability — toggle whether an item can be ordered. Historical order lines are retained.
+
 ## POS
 - GET /api/menu — authenticated staff menu.
 - GET /api/orders — latest 100 non-cancelled orders.
