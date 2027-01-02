@@ -99,8 +99,6 @@ WAITER_LINE_ID="$(printf '%s' "$waiter_line" | WAITER_ORDER_ID="$WAITER_ORDER_ID
 if [[ -z "$WAITER_LINE_ID" ]]; then echo "Could not retrieve waiter order line ID"; exit 1; fi
 waiter_quantity="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"quantity","item_id":%s,"quantity":3}' "$WAITER_ORDER_ID" "$WAITER_LINE_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
 printf '%s' "$waiter_quantity" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(1);'
-waiter_void="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
-printf '%s' "$waiter_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
 
 occupied_tables="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/tables)"
 printf '%s' "$occupied_tables" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["tables"]??[]) as $t){if(($t["table_name"]??"")==="Table W7" && !empty($t["current_order_id"])) exit(0);} fwrite(STDERR,"Table occupancy was not reflected.\\n"); exit(1);'
@@ -113,6 +111,9 @@ unchanged_code="$(curl -sS -o /tmp/restora-table-unchanged.json -w '%{http_code}
 if [[ "$unchanged_code" != "200" ]]; then echo "No-change table save did not succeed (HTTP $unchanged_code)"; exit 1; fi
 waiter_table_write_code="$(curl -sS -o /tmp/restora-waiter-table-write.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d '{"table_name":"Forbidden table","capacity":2}' http://127.0.0.1:8080/api/tables)"
 if [[ "$waiter_table_write_code" != "403" ]]; then echo "Waiter was able to manage restaurant tables (HTTP $waiter_table_write_code)"; exit 1; fi
+waiter_void="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
+printf '%s' "$waiter_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
+
 
 
 # Payment ledger: partial payment, idempotent retry, final settlement, and overpayment rejection.
