@@ -44,11 +44,16 @@ function restora_current_user(PDO $pdo, int $restaurantId): ?array
         return null;
     }
     $stmt = $pdo->prepare(
-        'SELECT id, restaurant_id, full_name, email, role
+        'SELECT id, restaurant_id, full_name, email, role, session_version
          FROM users WHERE id = :id AND restaurant_id = :tenant AND status = "active" LIMIT 1'
     );
     $stmt->execute(['id' => $id, 'tenant' => $restaurantId]);
-    return $stmt->fetch() ?: null;
+    $user=$stmt->fetch();
+    if(!$user || (int)($user['session_version']??0)!==(int)($_SESSION['session_version']??0)) {
+        unset($_SESSION['user_id'],$_SESSION['restaurant_id'],$_SESSION['session_version']);
+        return null;
+    }
+    return $user;
 }
 
 function restora_require_user(PDO $pdo, int $restaurantId, array $roles = []): array
