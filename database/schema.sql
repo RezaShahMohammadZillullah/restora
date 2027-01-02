@@ -24,6 +24,7 @@ CREATE TABLE users (
  restaurant_id BIGINT UNSIGNED NOT NULL,
  full_name VARCHAR(160) NOT NULL, email VARCHAR(190) NOT NULL,
  password_hash VARCHAR(255) NOT NULL,
+ session_version INT UNSIGNED NOT NULL DEFAULT 1,
  role ENUM('owner','manager','cashier','waiter','kitchen') NOT NULL,
  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
  last_login_at DATETIME NULL,
