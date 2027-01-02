@@ -135,7 +135,7 @@ if ($action === 'login' && $method === 'POST') {
         restora_json(['ok' => false, 'error' => 'Email or password is invalid.'], 422);
     }
     $stmt = $pdo->prepare(
-        'SELECT id, full_name, email, password_hash, role
+        'SELECT id, full_name, email, password_hash, role, session_version
          FROM users WHERE restaurant_id = :tenant AND email = :email AND status = "active" LIMIT 1'
     );
     $stmt->execute(['tenant' => $tenantId, 'email' => $email]);
@@ -147,6 +147,7 @@ if ($action === 'login' && $method === 'POST') {
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int)$user['id'];
     $_SESSION['restaurant_id'] = $tenantId;
+    $_SESSION['session_version'] = (int)$user['session_version'];
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id AND restaurant_id = :tenant')
         ->execute(['id' => $user['id'], 'tenant' => $tenantId]);
@@ -247,7 +248,7 @@ if ($action === 'staff-password' && $method === 'POST') {
     $target=$find->fetch();
     if(!$target) restora_json(['ok'=>false,'error'=>'Staff account not found.'],404);
     if($target['role']==='owner' || ($actor['role']==='manager' && $target['role']==='manager')) restora_json(['ok'=>false,'error'=>'You cannot reset this account password.'],403);
-    $pdo->prepare('UPDATE users SET password_hash=:hash WHERE id=:id AND restaurant_id=:tenant')->execute(['hash'=>password_hash($password,PASSWORD_DEFAULT),'id'=>$id,'tenant'=>$tenantId]);
+    $pdo->prepare('UPDATE users SET password_hash=:hash,session_version=session_version+1 WHERE id=:id AND restaurant_id=:tenant')->execute(['hash'=>password_hash($password,PASSWORD_DEFAULT),'id'=>$id,'tenant'=>$tenantId]);
     restora_audit($pdo,$tenantId,(int)$actor['id'],'staff.password_reset','user',$id,['role'=>$target['role']]);
     restora_json(['ok'=>true]);
 }
