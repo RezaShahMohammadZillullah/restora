@@ -11,6 +11,16 @@ if ($path === '/api' || str_starts_with($path, '/api/')) {
     require __DIR__ . '/api.php';
     exit;
 }
+if ($path === '/') {
+    $host = strtolower(trim(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]));
+    $mapped = $pdo->prepare('SELECT 1 FROM restaurant_domains WHERE domain=:domain LIMIT 1');
+    $mapped->execute(['domain'=>$host]);
+    if (!$mapped->fetchColumn()) {
+        header('Content-Type: text/html; charset=utf-8');
+        readfile(__DIR__ . '/master.html');
+        exit;
+    }
+}
 $tenant = restora_resolve_tenant($pdo);
 header('Content-Type: text/html; charset=utf-8');
 readfile(__DIR__ . '/index.html');
