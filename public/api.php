@@ -254,7 +254,7 @@ if ($action === 'public-order-status' && $method === 'GET') {
 if ($action === 'kitchen' && $method === 'GET') {
     restora_require_user($pdo, $tenantId, ['owner','manager','kitchen']);
     $stmt = $pdo->prepare(
-        'SELECT o.id,o.order_number,o.order_type,o.table_label,o.token_number,o.status,o.created_at,
+        'SELECT o.id,o.order_number,o.order_type,o.table_label,o.token_number,o.status,o.created_at,o.notes AS order_notes,
                 i.item_name,i.quantity,i.notes AS item_notes
          FROM orders o INNER JOIN order_items i ON i.restaurant_id=o.restaurant_id AND i.order_id=o.id
          WHERE o.restaurant_id=:tenant AND o.status IN ("new","accepted","preparing","ready")
