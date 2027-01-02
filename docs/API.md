@@ -23,6 +23,12 @@ Master routes do not accept a client-supplied tenant ID for authorization. The p
 
 Sessions are server-side PHP sessions with HttpOnly, SameSite=Lax cookies and session ID regeneration on login.
 
+## Staff management
+Owner/manager only:
+- GET /api/staff-admin — list tenant staff accounts.
+- POST /api/staff-user — create cashier, waiter or kitchen accounts; only the owner can also create managers. Password minimum 12 characters.
+- POST /api/staff-status — activate/disable a staff account. Managers cannot change owner/manager accounts; an administrator cannot disable their own account.
+
 ## Menu management
 Owner/manager only:
 - GET /api/menu-admin — list categories and all menu items, including unavailable items.
