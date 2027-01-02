@@ -13,6 +13,8 @@ $target=new PDO($targetDsn,$user,$pass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTIO
 try{
   $tables=$source->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
   if(!$tables) throw new RuntimeException('Source database has no tables to back up.');
+  $priority=['restaurants','restaurant_domains','users','menu_categories','menu_items','orders','order_items','payments','audit_logs','inventory_items','stock_movements','restaurant_tables'];
+  usort($tables,fn($a,$b)=>(array_search($a,$priority,true)===false?999:array_search($a,$priority,true))<=>(array_search($b,$priority,true)===false?999:array_search($b,$priority,true)));
   $dump="SET FOREIGN_KEY_CHECKS=0;\n";
   foreach($tables as $table){
     if(!preg_match('/^[A-Za-z0-9_]+$/',$table)) throw new RuntimeException('Unexpected table identifier.');
