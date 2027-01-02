@@ -186,6 +186,89 @@ if ($action === 'menu' && $method === 'GET') {
     restora_json(['ok' => true, 'items' => $stmt->fetchAll()]);
 }
 
+if ($action === 'menu-admin' && $method === 'GET') {
+    restora_require_user($pdo,$tenantId,['owner','manager']);
+    $categories=$pdo->prepare('SELECT id,name,sort_order,is_active FROM menu_categories WHERE restaurant_id=:tenant ORDER BY sort_order,name');
+    $categories->execute(['tenant'=>$tenantId]);
+    $items=$pdo->prepare('SELECT m.id,m.category_id,c.name AS category_name,m.name,m.description,m.price,m.is_available
+        FROM menu_items m LEFT JOIN menu_categories c ON c.id=m.category_id AND c.restaurant_id=m.restaurant_id
+        WHERE m.restaurant_id=:tenant ORDER BY c.sort_order,c.name,m.name');
+    $items->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'categories'=>$categories->fetchAll(),'items'=>$items->fetchAll()]);
+}
+
+if ($action === 'menu-category' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $name=trim((string)($input['name']??''));
+    $sort=filter_var($input['sort_order']??0,FILTER_VALIDATE_INT);
+    if($name==='' || strlen($name)>120 || $sort===false || $sort<0 || $sort>10000) restora_json(['ok'=>false,'error'=>'Category name or sort order is invalid.'],422);
+    try{
+        $stmt=$pdo->prepare('INSERT INTO menu_categories(restaurant_id,name,sort_order) VALUES(:tenant,:name,:sort)');
+        $stmt->execute(['tenant'=>$tenantId,'name'=>$name,'sort'=>$sort]);
+        $id=(int)$pdo->lastInsertId();
+        restora_audit($pdo,$tenantId,(int)$user['id'],'menu.category.created','menu_category',$id,['name'=>$name]);
+        restora_json(['ok'=>true,'category'=>['id'=>$id,'name'=>$name,'sort_order'=>$sort,'is_active'=>1]],201);
+    }catch(PDOException $e){
+        if((string)$e->getCode()==='23000') restora_json(['ok'=>false,'error'=>'A category with this name already exists.'],409);
+        throw $e;
+    }
+}
+
+if ($action === 'menu-item' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['item_id']??null,FILTER_VALIDATE_INT);
+    $name=trim((string)($input['name']??''));
+    $description=trim((string)($input['description']??''));
+    $priceRaw=$input['price']??null;
+    $categoryRaw=$input['category_id']??null;
+    $categoryId=($categoryRaw===null || $categoryRaw==='')?null:filter_var($categoryRaw,FILTER_VALIDATE_INT);
+    $available=filter_var($input['is_available']??true,FILTER_VALIDATE_BOOLEAN,FILTER_NULL_ON_FAILURE);
+    if($id===false || ($categoryRaw!==null && $categoryRaw!=='' && (!$categoryId || $categoryId===false)) ||
+       $name==='' || strlen($name)>160 || strlen($description)>2000 || !is_numeric($priceRaw) ||
+       !is_finite((float)$priceRaw) || (float)$priceRaw<0 || (float)$priceRaw>9999999.99 || $available===null) {
+        restora_json(['ok'=>false,'error'=>'Menu item details are invalid.'],422);
+    }
+    if($categoryId!==null){
+        $check=$pdo->prepare('SELECT id FROM menu_categories WHERE id=:id AND restaurant_id=:tenant AND is_active=1');
+        $check->execute(['id'=>$categoryId,'tenant'=>$tenantId]);
+        if(!$check->fetch()) restora_json(['ok'=>false,'error'=>'Selected category is not active in this restaurant.'],422);
+    }
+    if($id){
+        $stmt=$pdo->prepare('UPDATE menu_items SET category_id=:category,name=:name,description=:description,price=:price,is_available=:available WHERE id=:id AND restaurant_id=:tenant');
+        $stmt->execute(['category'=>$categoryId,'name'=>$name,'description'=>$description,'price'=>round((float)$priceRaw,2),'available'=>$available?1:0,'id'=>$id,'tenant'=>$tenantId]);
+        $exists=$pdo->prepare('SELECT id FROM menu_items WHERE id=:id AND restaurant_id=:tenant');
+        $exists->execute(['id'=>$id,'tenant'=>$tenantId]);
+        if(!$exists->fetch()) restora_json(['ok'=>false,'error'=>'Menu item not found.'],404);
+        restora_audit($pdo,$tenantId,(int)$user['id'],'menu.item.updated','menu_item',$id,['name'=>$name,'price'=>round((float)$priceRaw,2)]);
+        restora_json(['ok'=>true,'item_id'=>$id]);
+    }
+    $stmt=$pdo->prepare('INSERT INTO menu_items(restaurant_id,category_id,name,description,price,is_available) VALUES(:tenant,:category,:name,:description,:price,:available)');
+    $stmt->execute(['tenant'=>$tenantId,'category'=>$categoryId,'name'=>$name,'description'=>$description,'price'=>round((float)$priceRaw,2),'available'=>$available?1:0]);
+    $newId=(int)$pdo->lastInsertId();
+    restora_audit($pdo,$tenantId,(int)$user['id'],'menu.item.created','menu_item',$newId,['name'=>$name,'price'=>round((float)$priceRaw,2)]);
+    restora_json(['ok'=>true,'item_id'=>$newId],201);
+}
+
+if ($action === 'menu-item-availability' && $method === 'POST') {
+    $user=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['item_id']??null,FILTER_VALIDATE_INT);
+    $available=filter_var($input['is_available']??null,FILTER_VALIDATE_BOOLEAN,FILTER_NULL_ON_FAILURE);
+    if(!$id || $available===null) restora_json(['ok'=>false,'error'=>'Availability request is invalid.'],422);
+    $stmt=$pdo->prepare('UPDATE menu_items SET is_available=:available WHERE id=:id AND restaurant_id=:tenant');
+    $stmt->execute(['available'=>$available?1:0,'id'=>$id,'tenant'=>$tenantId]);
+    $exists=$pdo->prepare('SELECT id FROM menu_items WHERE id=:id AND restaurant_id=:tenant');
+    $exists->execute(['id'=>$id,'tenant'=>$tenantId]);
+    if(!$exists->fetch()) restora_json(['ok'=>false,'error'=>'Menu item not found.'],404);
+    restora_audit($pdo,$tenantId,(int)$user['id'],'menu.item.availability','menu_item',$id,['is_available'=>$available]);
+    restora_json(['ok'=>true]);
+}
+
 if ($action === 'orders' && $method === 'GET') {
     restora_require_user($pdo, $tenantId, ['owner','manager','cashier','waiter','kitchen']);
     $stmt = $pdo->prepare(
