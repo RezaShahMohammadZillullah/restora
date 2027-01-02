@@ -13,8 +13,6 @@ git -C "$ROOT" archive --format=tar HEAD | tar -xf - -C "$STAGE/restora"
 mkdir -p "$STAGE/restora/cpanel"
 cp "$ROOT/cpanel/INSTALL.txt" "$STAGE/restora/cpanel/INSTALL.txt"
 cp "$ROOT/cpanel/RESTORE.txt" "$STAGE/restora/cpanel/RESTORE.txt"
-cp "$ROOT/cpanel/backup.php" "$STAGE/restora/cpanel/backup.php"
-cp "$ROOT/cpanel/restore.php" "$STAGE/restora/cpanel/restore.php"
 
 # Do not package local config, runtime storage, test dumps, or repository metadata.
 rm -f "$STAGE/restora/app/config.php"
