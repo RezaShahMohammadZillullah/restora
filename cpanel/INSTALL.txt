@@ -1,0 +1,11 @@
+RESTORA CPANEL INSTALLATION — PREVIEW PACKAGE
+
+1. Create a dedicated subdomain and a new MySQL database/user in cPanel.
+2. Keep the subdomain document root pointed at the package's public/ directory.
+3. Upload the package contents so app/, database/, and cpanel/ are OUTSIDE the public document root; only public/ is web-accessible.
+4. Copy app/config.example.php to a private path outside public_html. Set the database credentials, a unique app_key (at least 32 random bytes), and storage_path outside public_html.
+5. Configure the PHP-FPM/Apache environment variable RESTORA_CONFIG to the absolute private config.php path.
+6. Import database/schema.sql into the new empty database using phpMyAdmin.
+7. Confirm /health returns ok, then configure the exact subdomain host mapping in the database before staff login.
+
+IMPORTANT: This is not yet a one-click installer. Do not point an existing live restaurant site at this build. The installer ZIP is not a production release until browser workflow and restore tests pass.
