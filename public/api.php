@@ -191,12 +191,16 @@ if ($action === 'tables' && $method === 'GET') {
         'SELECT t.id,t.table_name,t.capacity,t.is_active,
                 o.id AS current_order_id,o.order_number,o.status AS order_status,o.total AS order_total
          FROM restaurant_tables t
-         LEFT JOIN orders o ON o.restaurant_id=t.restaurant_id AND o.table_label=t.table_name
-              AND o.status IN ("new","accepted","preparing","ready")
+         LEFT JOIN (
+             SELECT restaurant_id,table_label,MAX(id) AS order_id
+             FROM orders WHERE restaurant_id=:tenant_active AND status IN ("new","accepted","preparing","ready")
+             GROUP BY restaurant_id,table_label
+         ) active ON active.restaurant_id=t.restaurant_id AND active.table_label=t.table_name
+         LEFT JOIN orders o ON o.id=active.order_id AND o.restaurant_id=t.restaurant_id
          WHERE t.restaurant_id=:tenant
          ORDER BY t.is_active DESC,t.table_name'
     );
-    $stmt->execute(['tenant'=>$tenantId]);
+    $stmt->execute(['tenant_active'=>$tenantId,'tenant'=>$tenantId]);
     restora_json(['ok'=>true,'tables'=>$stmt->fetchAll()]);
 }
 
