@@ -39,6 +39,8 @@ jobs:
         run: php tests/database-integration.php
       - name: Test POS, Kitchen, and QR HTTP flow
         run: bash tests/http-api-smoke.sh
+      - name: Check HTTP smoke test shell syntax
+        run: bash -n tests/http-api-smoke.sh
       - name: Check browser JavaScript syntax
         run: |
           node --check public/assets/app.js
