@@ -17,7 +17,7 @@ cp "$ROOT/cpanel/RESTORE.txt" "$STAGE/restora/cpanel/RESTORE.txt"
 # Never package production secrets, runtime data, logs, or repository metadata.
 rm -f "$STAGE/restora/app/config.php"
 rm -rf "$STAGE/restora/storage" "$STAGE/restora/dist" "$STAGE/restora/.git"
-find "$STAGE/restora" -type f \\( -name '*.log' -o -name '*.sql.gz' -o -name '.env' \\) -delete
+find "$STAGE/restora" -type f \( -name '*.log' -o -name '*.sql.gz' -o -name '.env' \) -delete
 
 PACKAGE="$OUT/restora-$VERSION-cpanel.zip"
 (
@@ -29,7 +29,7 @@ CONTENTS="$(unzip -Z1 "$PACKAGE")"
 for required in restora/public/install.php restora/app/bootstrap.php restora/database/schema.sql restora/cpanel/INSTALL.txt restora/cpanel/RESTORE.txt; do
   grep -Fxq "$required" <<<"$CONTENTS" || { echo "Missing required package file: $required" >&2; exit 1; }
 done
-if grep -Eq '(^|/)(private/config\\.php|storage/|\\.env$|\\.git/)' <<<"$CONTENTS"; then
+if grep -Eq '(^|/)(private/config\.php|storage/|\.env$|\.git/)' <<<"$CONTENTS"; then
   echo "Sensitive or runtime content found in package." >&2
   exit 1
 fi
