@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123b32"><title>Restora Waiter</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/waiter.html">restora<span>.</span></a><span class="identity">Waiter App</span><span id="identity" class="identity"></span><button id="logout" class="button ghost hidden">Log out</button></header>
+<main class="waiter-shell">
+<section id="loginView" class="login-card">
+ <div class="eyebrow">WAITER WORKSPACE</div><h1>Sign in</h1><p class="muted">Take table orders and send them straight to the kitchen.</p>
+ <form id="loginForm"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button class="button primary wide">Sign in</button><p id="loginError" class="error" role="alert"></p></form>
+</section>
+<section id="appView" class="hidden">
+ <div class="waiter-heading"><div><div class="eyebrow" id="restaurantName">RESTAURANT</div><h1>Take an order</h1><p class="muted">Choose a table, add items, then send the order to the kitchen.</p></div><span id="connectionState" class="connection-state">Checking connection…</span></div>
+ <div class="waiter-layout">
+  <section class="panel">
+   <div class="panel-head"><div><h2>Menu</h2><p class="muted">Tap an item to add it.</p></div><input id="menuSearch" class="search" placeholder="Search menu" aria-label="Search menu"></div>
+   <div id="menuGrid" class="waiter-menu"><div class="loading">Loading menu…</div></div>
+  </section>
+  <aside class="panel waiter-cart">
+   <div class="panel-head"><div><h2>Current order</h2><p class="muted">Review before sending.</p></div></div>
+   <label>Order type<select id="orderType"><option value="dine_in">Dine in</option><option value="takeaway">Takeaway</option></select></label>
+   <label id="tableField">Table / seat<input id="tableLabel" maxlength="40" placeholder="e.g. Table 4" autocomplete="off"></label>
+   <div id="cartItems" class="cart-items"><p class="muted">No items added.</p></div>
+   <div class="total-row"><span>Total</span><strong id="cartTotal">৳0.00</strong></div>
+   <label>Special instructions<textarea id="orderNotes" rows="3" maxlength="2000" placeholder="e.g. less spicy, no onion"></textarea></label>
+   <button id="placeOrder" class="button primary wide" disabled>Send order to kitchen</button>
+   <button id="retryOrder" class="button ghost wide hidden">Retry sending same order</button>
+   <p id="orderMessage" class="notice" role="status" aria-live="polite"></p>
+   <div id="successCard" class="waiter-success hidden"><strong>Order sent</strong><span id="successToken"></span><small id="successDetail"></small><button id="newOrder" class="button primary wide">Start next order</button></div>
+  </aside>
+ </div>
+</section>
+</main>
+<script src="/assets/waiter.js" defer></script>
+</body></html>
