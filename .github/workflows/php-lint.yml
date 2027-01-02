@@ -46,3 +46,4 @@ jobs:
           node --check public/assets/menu.js
           node --check public/assets/owner.js
           node --check public/assets/inventory.js
+          node --check public/assets/waiter.js
