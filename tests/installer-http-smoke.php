@@ -43,7 +43,7 @@ try {
   $health=file_get_contents("http://127.0.0.1:$port/health",false,$ctx);
   if(!is_string($health) || !str_contains($health,'"ok":true')) throw new RuntimeException('Installed app health check failed: '.(string)$health);
 
-  $apiCall=function(string $path,string $method='GET',?array $body=null,string $sessionCookie='',string $csrf='') use ($port): array {
+  $apiCall=function(string $path,string $method='GET',?array $body=null,string $sessionCookie='',string $csrf='',string $host='master.test') use ($port): array {
     $headers="Host: master.test\r\n";
     if($method!=='GET') $headers.="Content-Type: application/json\r\nX-CSRF-Token: $csrf\r\n";
     if($sessionCookie!=='') $headers.="Cookie: $sessionCookie\r\n";
