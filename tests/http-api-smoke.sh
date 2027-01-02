@@ -163,7 +163,34 @@ waiter_quantity="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-To
 printf '%s' "$waiter_quantity" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(1);'
 
 
+
+# Order edit edge cases: notes update, invalid quantity and empty-order protection.
+notes_edit="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"notes","notes":"Allergy: peanuts"}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+printf '%s' "$notes_edit" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(1);'
+bad_quantity_code="$(curl -sS -o /tmp/restora-bad-quantity.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"quantity","item_id":%s,"quantity":0}' "$WAITER_ORDER_ID" "$WAITER_LINE_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+if [[ "$bad_quantity_code" != "422" ]]; then echo "Invalid waiter quantity was not rejected (HTTP $bad_quantity_code)"; exit 1; fi
+empty_order_code="$(curl -sS -o /tmp/restora-empty-order.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"remove","item_id":%s}' "$WAITER_ORDER_ID" "$WAITER_LINE_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+if [[ "$empty_order_code" != "422" ]]; then echo "Removing the final order item was not rejected (HTTP $empty_order_code)"; exit 1; fi
+
+# A waiter cannot edit another user's order or void an order after it enters the kitchen workflow.
+foreign_edit_code="$(curl -sS -o /tmp/restora-foreign-edit.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"notes","notes":"unauthorized"}' "$ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+if [[ "$foreign_edit_code" != "422" ]]; then echo "Waiter edited an order created by another role (HTTP $foreign_edit_code)"; exit 1; fi
+second_waiter_body="$(printf '{"order_type":"dine_in","table_label":"Table W7","notes":"Lifecycle test","idempotency_key":"00000000-0000-4000-8000-000000000022","items":[{"menu_item_id":%s,"quantity":1}]}' "$ITEM_ID")"
+second_waiter_order="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$second_waiter_body" http://127.0.0.1:8080/api/orders)"
+SECOND_WAITER_ORDER_ID="$(printf '%s' "$second_waiter_order" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"])) exit(2); echo $d["order"]["id"];')"
+if [[ -z "$SECOND_WAITER_ORDER_ID" ]]; then echo "Second waiter lifecycle order creation failed"; exit 1; fi
+accept_body="$(printf '{"order_id":%s,"from":"new","status":"accepted"}' "$SECOND_WAITER_ORDER_ID")"
+curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$accept_body" http://127.0.0.1:8080/api/kitchen-status >/dev/null
+locked_edit_code="$(curl -sS -o /tmp/restora-locked-edit.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s,"operation":"notes","notes":"too late"}' "$SECOND_WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-edit)"
+if [[ "$locked_edit_code" != "422" ]]; then echo "Waiter edited an order after kitchen acceptance (HTTP $locked_edit_code)"; exit 1; fi
+locked_void_code="$(curl -sS -o /tmp/restora-locked-void.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$SECOND_WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
+if [[ "$locked_void_code" != "422" ]]; then echo "Waiter voided an order after kitchen acceptance (HTTP $locked_void_code)"; exit 1; fi
+manager_void="$(curl -fsS -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$SECOND_WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
+printf '%s' "$manager_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
+paid_void_code="$(curl -sS -o /tmp/restora-paid-void.json -w '%{http_code}' -b "$COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
+if [[ "$paid_void_code" != "422" ]]; then echo "Paid order was voided (HTTP $paid_void_code)"; exit 1; fi
+
 waiter_void="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d "$(printf '{"order_id":%s}' "$WAITER_ORDER_ID")" http://127.0.0.1:8080/api/waiter-order-void)"
 printf '%s' "$waiter_void" | php -r '$d=json_decode(stream_get_contents(STDIN),true); if(empty($d["ok"]) || ($d["status"]??"")!=="cancelled") exit(1);'
 
-echo "PASS: login, POS, Kitchen, QR ordering, customer tracking, waiter table management, order history/edit/void, occupied-table protection, partial/final payments, idempotent retry, overpayment rejection, owner totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
+echo "PASS: login, POS, Kitchen, QR ordering, customer tracking, waiter table management, order history/edit/void and edit/void edge-case permissions, occupied-table protection, partial/final payments, idempotent retry, overpayment rejection, owner totals, inventory movements, negative-stock rejection, and tenant A/B isolation."
