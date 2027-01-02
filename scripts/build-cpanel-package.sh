@@ -33,5 +33,8 @@ if grep -Eq '(^|/)(private/config\.php|storage/|\.env$|\.git/)' <<<"$CONTENTS"; 
   echo "Sensitive or runtime content found in package." >&2
   exit 1
 fi
-sha256sum "$PACKAGE" > "$PACKAGE.sha256"
+(
+  cd "$OUT"
+  sha256sum "$(basename "$PACKAGE")" > "$(basename "$PACKAGE").sha256"
+)
 printf 'Built and checked %s\n' "$PACKAGE"
