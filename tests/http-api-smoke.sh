@@ -101,6 +101,8 @@ waiter_menu_admin_code="$(curl -sS -o /tmp/restora-waiter-menu-admin.json -w '%{
 if [[ "$waiter_menu_admin_code" != "403" ]]; then echo "Waiter role unexpectedly accessed menu administration (HTTP $waiter_menu_admin_code)"; exit 1; fi
 waiter_category_code="$(curl -sS -o /tmp/restora-waiter-category.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d '{"name":"Waiter Must Not Create"}' http://127.0.0.1:8080/api/menu-category)"
 if [[ "$waiter_category_code" != "403" ]]; then echo "Waiter role unexpectedly created a menu category (HTTP $waiter_category_code)"; exit 1; fi
+waiter_staff_code="$(curl -sS -o /tmp/restora-waiter-staff.json -w '%{http_code}' -b "$WAITER_COOKIE" -H 'Host: a.test' -H "X-CSRF-Token: $waiter_csrf" -H 'Content-Type: application/json' -d '{"full_name":"Not Allowed","email":"not-allowed@a.test","password":"not-allowed-password-123","role":"cashier"}' http://127.0.0.1:8080/api/staff-user)"
+if [[ "$waiter_staff_code" != "403" ]]; then echo "Waiter role unexpectedly created a staff account (HTTP $waiter_staff_code)"; exit 1; fi
 waiter_menu="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/menu)"
 waiter_tables="$(curl -fsS -b "$WAITER_COOKIE" -H 'Host: a.test' http://127.0.0.1:8080/api/tables)"
 printf '%s' "$waiter_tables" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach(($d["tables"]??[]) as $t){if(($t["table_name"]??"")==="Table W7" && (int)$t["capacity"]===4) exit(0);} fwrite(STDERR,"Waiter cannot see the tenant table list.\\n"); exit(1);'
