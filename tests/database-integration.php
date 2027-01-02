@@ -55,6 +55,8 @@ $hash = password_hash('integration-test-password', PASSWORD_DEFAULT);
 $u = $pdo->prepare('INSERT INTO users (restaurant_id,full_name,email,password_hash,role) VALUES (?,?,?,?,?)');
 $u->execute([$a, 'Owner A', 'owner@a.test', $hash, 'owner']);
 $userA = (int)$pdo->lastInsertId();
+$u->execute([$a, 'Waiter A', 'waiter@a.test', $hash, 'waiter']);
+$waiterA = (int)$pdo->lastInsertId();
 $u->execute([$b, 'Owner B', 'owner@b.test', $hash, 'owner']);
 $userB = (int)$pdo->lastInsertId();
 
@@ -112,6 +114,7 @@ file_put_contents(sys_get_temp_dir() . '/restora-fixtures.json', json_encode([
     'tenant_b' => $b,
     'item_a' => $itemA,
     'owner_email' => 'owner@a.test',
+    'waiter_email' => 'waiter@a.test',
     'owner_b_email' => 'owner@b.test',
     'owner_password' => 'integration-test-password',
 ], JSON_THROW_ON_ERROR));
