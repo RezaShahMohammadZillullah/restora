@@ -4,19 +4,19 @@ ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 LIVE="$ROOT/restora"
 mkdir -p "$LIVE/app" "$LIVE/public" "$LIVE/private/storage" "$LIVE/database"
-printf 'release-before\\n' > "$LIVE/app/release.txt"
-printf 'index-before\\n' > "$LIVE/public/index.php"
-printf 'private-config-before\\n' > "$LIVE/private/config.php"
-printf 'stored-data-before\\n' > "$LIVE/private/storage/marker.txt"
-printf 'schema-before\\n' > "$LIVE/database/schema.sql"
+printf 'release-before\n' > "$LIVE/app/release.txt"
+printf 'index-before\n' > "$LIVE/public/index.php"
+printf 'private-config-before\n' > "$LIVE/private/config.php"
+printf 'stored-data-before\n' > "$LIVE/private/storage/marker.txt"
+printf 'schema-before\n' > "$LIVE/database/schema.sql"
 (
   cd "$ROOT"
   zip -qr restora-pre-release.zip restora
 )
 # Simulate a failed release that changed code, private config and runtime files.
-printf 'release-after\\n' > "$LIVE/app/release.txt"
-printf 'private-config-after\\n' > "$LIVE/private/config.php"
-printf 'new-data\\n' > "$LIVE/private/storage/new.txt"
+printf 'release-after\n' > "$LIVE/app/release.txt"
+printf 'private-config-after\n' > "$LIVE/private/config.php"
+printf 'new-data\n' > "$LIVE/private/storage/new.txt"
 mv "$LIVE" "$ROOT/restora.failed"
 mkdir "$LIVE"
 unzip -q "$ROOT/restora-pre-release.zip" -d "$ROOT"
