@@ -4,26 +4,35 @@
 - [x] Dedicated feature branch.
 - [x] Private configuration loader and PDO connection.
 - [x] Exact-host tenant resolution.
-- [ ] PHP lint and schema import on supported MySQL/MariaDB.
-- [ ] Automated cross-tenant access rejection tests.
+- [x] PHP lint and fresh schema import on MySQL 8.0 in CI.
+- [x] Automated cross-tenant access rejection tests.
 
 ## Phase 2 — Core workflows
-- Owner/manager/cashier authentication and role permissions.
-- Menu/category management.
-- POS order creation, pricing, discount/tax and payment transactions.
-- KDS state transitions and polling endpoint.
-- Receipt/token print view with browser/hardware tests.
+- [x] Owner/manager/cashier/waiter/kitchen authentication and role permissions.
+- [x] Menu/category management for owner and manager.
+- [x] POS order creation, server-side menu pricing, discount/tax totals and idempotent payment transactions.
+- [x] KDS state transitions and polling endpoint.
+- [ ] Browser/hardware-tested receipt and token printing.
 
 ## Phase 3 — Restaurant operations
-- QR menu and customer ordering.
-- Waiter/table workflow and customer order-status display.
-- Inventory stock movements, recipe consumption and purchase tracking.
-- Owner dashboard and daily reports.
+- [x] QR menu and customer ordering.
+- [x] Waiter/table workflow and customer order-status display.
+- [x] Inventory stock movements and low-stock tracking.
+- [x] Owner dashboard and daily reports.
+- [x] Central Master Server: platform admin login, restaurant onboarding, subdomain mapping, suspend/reactivate.
 
 ## Phase 4 — Offline PWA
-- IndexedDB-backed local order queue.
-- UUID idempotency keys, safe retries and conflict handling.
-- Service worker caching and tested update strategy.
+- [ ] IndexedDB-backed local order queue.
+- [x] Waiter localStorage queue with UUID idempotency keys and safe retry.
+- [ ] Background sync and closed-browser delivery guarantees.
+- [ ] Service worker caching and tested update strategy.
 
-## Release gates
-No production deployment or ZIP until security review, tenant-isolation tests, schema migration tests, backup/restore tests and end-to-end workflow tests pass. Never use live restaurant data in early tests.
+## Verification completed in CI
+- PHP lint, MySQL 8.0 schema import, tenant-isolation constraints.
+- HTTP POS/Kitchen/QR and waiter/table lifecycle smoke tests.
+- Master Server install, admin login, tenant provisioning and suspension over HTTP.
+- Database SQL snapshot/restore rehearsal and cPanel file archive rollback rehearsal.
+- JavaScript syntax checks and ZIP integrity/content/SHA256 verification.
+
+## Remaining release gates
+No production deployment or customer-facing release until a full browser end-to-end test, security review (including login throttling/password recovery), payment reconciliation review, supported-hosting/cPanel install rehearsal, and a complete restore rehearsal on the target hosting account pass. Never use live restaurant data in early tests.
