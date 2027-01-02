@@ -50,3 +50,21 @@ jobs:
           node --check public/assets/owner.js
           node --check public/assets/inventory.js
           node --check public/assets/waiter.js
+
+  package:
+    needs: php-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build cPanel source package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip unzip
+          bash scripts/build-cpanel-package.sh "$RUNNER_TEMP/dist"
+      - name: Upload cPanel package
+        uses: actions/upload-artifact@v4
+        with:
+          name: restora-cpanel-installer-preview
+          path: ${{ runner.temp }}/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
