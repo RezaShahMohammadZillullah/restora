@@ -1,16 +1,23 @@
-RESTORA BACKUP / RESTORE SAFETY NOTES
+RESTORA CPANEL BACKUP AND ROLLBACK PROCEDURE
 
-The backup.php and restore.php utilities are maintenance endpoints, not a substitute for a tested release rollback. Keep them outside the public document root and run them only from an authenticated, access-restricted maintenance environment.
+IMPORTANT
+A rollback restores BOTH application files and the matching database snapshot. Restoring only old PHP files after a schema change can break the application. This procedure is manual through cPanel File Manager and phpMyAdmin; it is not an automatic one-click rollback.
 
-Before an upgrade:
-- Put the restaurant app into maintenance mode.
-- Export the database using cPanel phpMyAdmin (Export → SQL → gzip if available).
-- Download a full archive of the app/private config and storage directories.
-- Record the exact release version and database migration level.
+BEFORE EACH RELEASE
+1. Put the restaurant into a quiet/maintenance period and stop staff from entering orders/payments.
+2. In cPanel File Manager, select the complete private application root (including app/, database/, public/, cpanel/, and private/). Compress it to a dated ZIP and download it. Keep the ZIP outside the live application directory.
+3. In phpMyAdmin, select the exact Restora database → Export → Custom → select all tables → SQL → enable structure and data → Export. Save the SQL file with the same release date.
+4. Record the current release commit/version and database name. Keep both backups together.
 
-To roll back:
-- Restore the matching application archive and private config/storage snapshot.
-- Restore the matching SQL dump in phpMyAdmin (Import). This replaces the selected database contents; confirm the database name before importing.
-- Clear PHP OPcache if available and verify /health, login, order creation, kitchen status, and payment history.
+ROLL BACK
+1. Stop use of the application. First export the CURRENT database too, so any newer transactions are preserved separately.
+2. In File Manager, rename the failed application root (do not delete it). Extract the matching pre-upgrade application ZIP to the original path, checking that app/, database/, public/, and private/ are directly inside the restored root—not nested an extra directory.
+3. In phpMyAdmin, select the exact Restora database. Import the matching pre-upgrade SQL snapshot. This replaces the selected database contents; verify the database name before confirming.
+4. Check the restored private/config.php still has the correct database credentials and private/storage path.
+5. Open /health, sign in, and verify menu, waiter order creation, kitchen status, payment history, and table occupancy before allowing staff back in.
 
-Never restore a database snapshot over a database containing newer transactions without first preserving those transactions. These scripts are being added for controlled backup creation; automatic rollback is not yet certified.
+SAFETY
+- Never import a snapshot into a database that has newer transactions unless those transactions have first been separately preserved and reconciled.
+- Do not delete the renamed failed release or either backup until the restored system has been verified.
+- If the database import fails or the release/database versions do not match, leave the app in maintenance and do not accept orders.
+- This is a documented manual cPanel rollback path. Automated rollback and a full hosted restore rehearsal are not yet certified; the package must not be represented as production-ready until that rehearsal passes.
