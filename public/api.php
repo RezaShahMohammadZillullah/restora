@@ -186,6 +186,55 @@ if ($action === 'menu' && $method === 'GET') {
     restora_json(['ok' => true, 'items' => $stmt->fetchAll()]);
 }
 
+if ($action === 'staff-admin' && $method === 'GET') {
+    restora_require_user($pdo,$tenantId,['owner','manager']);
+    $stmt=$pdo->prepare('SELECT id,full_name,email,role,status,last_login_at,created_at FROM users WHERE restaurant_id=:tenant ORDER BY FIELD(role,"owner","manager","cashier","waiter","kitchen"),full_name');
+    $stmt->execute(['tenant'=>$tenantId]);
+    restora_json(['ok'=>true,'staff'=>$stmt->fetchAll()]);
+}
+
+if ($action === 'staff-user' && $method === 'POST') {
+    $actor=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $name=trim((string)($input['full_name']??''));
+    $email=strtolower(trim((string)($input['email']??'')));
+    $password=(string)($input['password']??'');
+    $role=(string)($input['role']??'');
+    $allowed=$actor['role']==='owner'?['manager','cashier','waiter','kitchen']:['cashier','waiter','kitchen'];
+    if(strlen($name)<2 || strlen($name)>160 || !filter_var($email,FILTER_VALIDATE_EMAIL) || strlen($password)<12 || strlen($password)>4096 || !in_array($role,$allowed,true)) {
+        restora_json(['ok'=>false,'error'=>'Staff name, email, password or role is invalid for your account.'],422);
+    }
+    try{
+        $stmt=$pdo->prepare('INSERT INTO users(restaurant_id,full_name,email,password_hash,role,status) VALUES(:tenant,:name,:email,:hash,:role,"active")');
+        $stmt->execute(['tenant'=>$tenantId,'name'=>$name,'email'=>$email,'hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>$role]);
+        $id=(int)$pdo->lastInsertId();
+        restora_audit($pdo,$tenantId,(int)$actor['id'],'staff.created','user',$id,['role'=>$role,'email'=>$email]);
+        restora_json(['ok'=>true,'staff'=>['id'=>$id,'full_name'=>$name,'email'=>$email,'role'=>$role,'status'=>'active']],201);
+    }catch(PDOException $e){
+        if((string)$e->getCode()==='23000') restora_json(['ok'=>false,'error'=>'This email is already registered in the restaurant.'],409);
+        throw $e;
+    }
+}
+
+if ($action === 'staff-status' && $method === 'POST') {
+    $actor=restora_require_user($pdo,$tenantId,['owner','manager']);
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['user_id']??null,FILTER_VALIDATE_INT);
+    $status=(string)($input['status']??'');
+    if(!$id || !in_array($status,['active','disabled'],true) || $id===(int)$actor['id']) restora_json(['ok'=>false,'error'=>'Staff status request is invalid. You cannot disable your own account.'],422);
+    $find=$pdo->prepare('SELECT id,role FROM users WHERE id=:id AND restaurant_id=:tenant');
+    $find->execute(['id'=>$id,'tenant'=>$tenantId]);
+    $target=$find->fetch();
+    if(!$target) restora_json(['ok'=>false,'error'=>'Staff account not found.'],404);
+    if($actor['role']==='manager' && !in_array($target['role'],['cashier','waiter','kitchen'],true)) restora_json(['ok'=>false,'error'=>'Managers cannot change owner or manager accounts.'],403);
+    if($target['role']==='owner') restora_json(['ok'=>false,'error'=>'The restaurant owner account cannot be disabled here.'],403);
+    $pdo->prepare('UPDATE users SET status=:status WHERE id=:id AND restaurant_id=:tenant')->execute(['status'=>$status,'id'=>$id,'tenant'=>$tenantId]);
+    restora_audit($pdo,$tenantId,(int)$actor['id'],'staff.status','user',$id,['status'=>$status]);
+    restora_json(['ok'=>true]);
+}
+
 if ($action === 'menu-admin' && $method === 'GET') {
     restora_require_user($pdo,$tenantId,['owner','manager']);
     $categories=$pdo->prepare('SELECT id,name,sort_order,is_active FROM menu_categories WHERE restaurant_id=:tenant ORDER BY sort_order,name');
