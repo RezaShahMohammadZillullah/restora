@@ -40,6 +40,7 @@ function expectConstraintFailure(callable $operation, string $label): void
 $root = dirname(__DIR__);
 applySqlFile($pdo, $root . '/database/schema.sql');
 applySqlFile($pdo, $root . '/database/tenant-integrity.sql');
+applySqlFile($pdo, $root . '/database/migrations/2027_01_02_restaurant_tables.sql');
 
 $pdo->exec("INSERT INTO restaurants (name,slug,status) VALUES
     ('Tenant A','tenant-a','active'),('Tenant B','tenant-b','active')");
