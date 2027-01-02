@@ -44,7 +44,7 @@ try {
   if(!is_string($health) || !str_contains($health,'"ok":true')) throw new RuntimeException('Installed app health check failed: '.(string)$health);
 
   $apiCall=function(string $path,string $method='GET',?array $body=null,string $sessionCookie='',string $csrf='',string $host='master.test') use ($port): array {
-    $headers="Host: master.test\r\n";
+    $headers="Host: $host\r\n";
     if($method!=='GET') $headers.="Content-Type: application/json\r\nX-CSRF-Token: $csrf\r\n";
     if($sessionCookie!=='') $headers.="Cookie: $sessionCookie\r\n";
     $options=['http'=>['method'=>$method,'header'=>$headers,'ignore_errors'=>true,'timeout'=>5]];
