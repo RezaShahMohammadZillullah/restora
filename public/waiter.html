@@ -22,7 +22,7 @@
   <aside class="panel waiter-cart">
    <div class="panel-head"><div><h2>Current order</h2><p class="muted">Review before sending.</p></div></div>
    <label>Order type<select id="orderType"><option value="dine_in">Dine in</option><option value="takeaway">Takeaway</option></select></label>
-   <label id="tableField">Table / seat<input id="tableLabel" maxlength="40" placeholder="e.g. Table 4" autocomplete="off"></label>
+   <label id="tableField">Table<select id="tableLabel" required><option value="">Select a table</option></select></label>
    <div id="cartItems" class="cart-items"><p class="muted">No items added.</p></div>
    <div class="total-row"><span>Total</span><strong id="cartTotal">৳0.00</strong></div>
    <label>Special instructions<textarea id="orderNotes" rows="3" maxlength="2000" placeholder="e.g. less spicy, no onion"></textarea></label>
@@ -32,6 +32,19 @@
    <div id="successCard" class="waiter-success hidden"><strong>Order sent</strong><span id="successToken"></span><small id="successDetail"></small><button id="newOrder" class="button primary wide">Start next order</button></div>
   </aside>
  </div>
+ <section id="tableAdmin" class="panel waiter-admin hidden">
+  <div class="panel-head"><div><h2>Table management</h2><p class="muted">Add, rename or deactivate restaurant tables.</p></div></div>
+  <form id="tableForm" class="table-form">
+   <label>Table name<input id="newTableName" maxlength="40" placeholder="e.g. Table 1" required></label>
+   <label>Seats<input id="newTableCapacity" type="number" min="1" max="40" value="4" required></label>
+   <button class="button primary">Add table</button>
+  </form>
+  <div id="tableAdminList" class="table-admin-list"></div>
+ </section>
+ <section class="panel waiter-history">
+  <div class="panel-head"><div><h2>My orders</h2><p class="muted">Track active orders and review completed ones.</p></div><div class="history-actions"><button id="activeOrdersTab" class="button primary">Active</button><button id="pastOrdersTab" class="button ghost">History</button><button id="refreshOrders" class="button ghost">Refresh</button></div></div>
+  <div id="waiterOrdersList" class="waiter-orders-list"><div class="loading">Loading orders…</div></div>
+ </section>
 </section>
 </main>
 <script src="/assets/waiter.js" defer></script>
