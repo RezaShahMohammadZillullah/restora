@@ -67,10 +67,14 @@ try {
     'owner_email'=>'owner@second.install.test','owner_password'=>'second-owner-password-123'
   ],$masterCookie,$masterCsrf);
   if(empty($created['ok']) || ($created['restaurant']['domain']??'')!=='second.install.test') throw new RuntimeException('Master Server could not create a restaurant: '.(string)$raw);
+  [$tenantMenu,$tenantCookie,$tenantRaw]=$apiCall('public-menu','GET',null,'','','second.install.test');
+  if(empty($tenantMenu['ok']) || ($tenantMenu['restaurant']['name']??'')!=='Second Test Cafe') throw new RuntimeException('Exact subdomain tenant resolution failed: '.(string)$tenantRaw);
   [$statusData,$masterCookie,$raw]=$apiCall('master-restaurant-status','POST',[
     'restaurant_id'=>(int)$created['restaurant']['id'],'status'=>'suspended'
   ],$masterCookie,$masterCsrf);
   if(empty($statusData['ok'])) throw new RuntimeException('Master Server could not suspend a restaurant: '.(string)$raw);
+  [$suspendedMenu,$tenantCookie,$tenantRaw]=$apiCall('public-menu','GET',null,'','','second.install.test');
+  if(!empty($suspendedMenu['ok'])) throw new RuntimeException('Suspended tenant remained publicly accessible.');
   if((int)$check->query('SELECT COUNT(*) FROM restaurants')->fetchColumn()!==2) throw new RuntimeException('Master Server restaurant provisioning count mismatch.');
 
   echo "Installer and Master Server HTTP integration test passed.\n";
