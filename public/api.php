@@ -4,8 +4,6 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require dirname(__DIR__) . '/app/security.php';
 
-$tenant = restora_resolve_tenant($pdo);
-$tenantId = (int)$tenant['id'];
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/');
 $parts = explode('/', $path);
@@ -15,6 +13,114 @@ $action = $parts[1] ?? '';
 if ($resource !== 'api') {
     restora_json(['ok' => false, 'error' => 'Not found.'], 404);
 }
+
+if ($action === 'master-csrf' && $method === 'GET') {
+    restora_json(['ok'=>true,'csrf_token'=>restora_csrf_token()]);
+}
+
+if ($action === 'master-login' && $method === 'POST') {
+    restora_require_csrf();
+    $input=restora_body();
+    $email=strtolower(trim((string)($input['email']??'')));
+    $password=(string)($input['password']??'');
+    if(!filter_var($email,FILTER_VALIDATE_EMAIL) || $password==='' || strlen($password)>4096) restora_json(['ok'=>false,'error'=>'Email or password is invalid.'],422);
+    $stmt=$pdo->prepare('SELECT id,full_name,email,password_hash FROM platform_admins WHERE email=:email AND status="active" LIMIT 1');
+    $stmt->execute(['email'=>$email]);
+    $admin=$stmt->fetch();
+    if(!$admin || !password_verify($password,$admin['password_hash'])) { usleep(250000); restora_json(['ok'=>false,'error'=>'Email or password is incorrect.'],401); }
+    session_regenerate_id(true);
+    $_SESSION['platform_admin_id']=(int)$admin['id'];
+    $_SESSION['csrf_token']=bin2hex(random_bytes(32));
+    $pdo->prepare('UPDATE platform_admins SET last_login_at=NOW() WHERE id=:id')->execute(['id'=>$admin['id']]);
+    restora_json(['ok'=>true,'admin'=>['id'=>(int)$admin['id'],'name'=>$admin['full_name'],'email'=>$admin['email']],'csrf_token'=>$_SESSION['csrf_token']]);
+}
+
+$requireMaster=static function() use ($pdo): array {
+    $id=(int)($_SESSION['platform_admin_id']??0);
+    if($id<1) restora_json(['ok'=>false,'error'=>'Master administrator authentication required.'],401);
+    $stmt=$pdo->prepare('SELECT id,full_name,email FROM platform_admins WHERE id=:id AND status="active" LIMIT 1');
+    $stmt->execute(['id'=>$id]);
+    $admin=$stmt->fetch();
+    if(!$admin) restora_json(['ok'=>false,'error'=>'Master administrator authentication required.'],401);
+    return $admin;
+};
+
+if ($action === 'master-me' && $method === 'GET') {
+    $admin=$requireMaster();
+    restora_json(['ok'=>true,'admin'=>$admin,'csrf_token'=>restora_csrf_token()]);
+}
+
+if ($action === 'master-logout' && $method === 'POST') {
+    $admin=$requireMaster();
+    restora_require_csrf();
+    unset($_SESSION['platform_admin_id']);
+    $_SESSION['csrf_token']=bin2hex(random_bytes(32));
+    restora_json(['ok'=>true]);
+}
+
+if ($action === 'master-restaurants' && $method === 'GET') {
+    $requireMaster();
+    $rows=$pdo->query('SELECT r.id,r.name,r.slug,r.status,r.created_at,d.domain,
+        (SELECT COUNT(*) FROM users u WHERE u.restaurant_id=r.id AND u.status="active") AS active_users
+        FROM restaurants r LEFT JOIN restaurant_domains d ON d.restaurant_id=r.id AND d.is_primary=1
+        ORDER BY r.created_at DESC,r.id DESC')->fetchAll();
+    restora_json(['ok'=>true,'restaurants'=>$rows]);
+}
+
+if ($action === 'master-restaurants' && $method === 'POST') {
+    $requireMaster();
+    restora_require_csrf();
+    $input=restora_body();
+    $name=trim((string)($input['name']??''));
+    $domain=strtolower(trim((string)($input['domain']??'')));
+    $owner=trim((string)($input['owner_name']??''));
+    $email=strtolower(trim((string)($input['owner_email']??'')));
+    $password=(string)($input['owner_password']??'');
+    if(strlen($name)<2 || strlen($name)>160 || strlen($owner)<2 || strlen($owner)>160 ||
+       !preg_match('/^(?=.{1,253}$)[a-z0-9.-]+$/',$domain) || str_contains($domain,'..') ||
+       !filter_var($email,FILTER_VALIDATE_EMAIL) || strlen($password)<12) {
+        restora_json(['ok'=>false,'error'=>'Restaurant, subdomain, owner email or password details are invalid.'],422);
+    }
+    $baseSlug=strtolower(trim(preg_replace('/[^a-z0-9]+/i','-',$name),'-'));
+    if($baseSlug==='') $baseSlug='restaurant';
+    $slug=substr($baseSlug,0,70).'-'.substr(bin2hex(random_bytes(3)),0,6);
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare("INSERT INTO restaurants(name,slug,status) VALUES(?,?,'active')")->execute([$name,$slug]);
+        $tenant=(int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO restaurant_domains(restaurant_id,domain,is_primary) VALUES(?,?,1)')->execute([$tenant,$domain]);
+        $pdo->prepare("INSERT INTO users(restaurant_id,full_name,email,password_hash,role,status) VALUES(?,?,?,?,'owner','active')")->execute([$tenant,$owner,$email,password_hash($password,PASSWORD_DEFAULT)]);
+        $pdo->commit();
+        restora_json(['ok'=>true,'restaurant'=>['id'=>$tenant,'name'=>$name,'slug'=>$slug,'domain'=>$domain,'status'=>'active']],201);
+    } catch(PDOException $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        if((string)$e->getCode()==='23000') restora_json(['ok'=>false,'error'=>'That subdomain or owner email is already in use.'],409);
+        throw $e;
+    } catch(Throwable $e) {
+        if($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+if ($action === 'master-restaurant-status' && $method === 'POST') {
+    $requireMaster();
+    restora_require_csrf();
+    $input=restora_body();
+    $id=filter_var($input['restaurant_id']??null,FILTER_VALIDATE_INT);
+    $status=(string)($input['status']??'');
+    if(!$id || !in_array($status,['active','suspended'],true)) restora_json(['ok'=>false,'error'=>'Restaurant status request is invalid.'],422);
+    $stmt=$pdo->prepare('UPDATE restaurants SET status=:status WHERE id=:id');
+    $stmt->execute(['status'=>$status,'id'=>$id]);
+    if($stmt->rowCount()===0) {
+        $check=$pdo->prepare('SELECT id FROM restaurants WHERE id=:id');
+        $check->execute(['id'=>$id]);
+        if(!$check->fetch()) restora_json(['ok'=>false,'error'=>'Restaurant not found.'],404);
+    }
+    restora_json(['ok'=>true]);
+}
+
+$tenant = restora_resolve_tenant($pdo);
+$tenantId = (int)$tenant['id'];
 
 if ($action === 'csrf' && $method === 'GET') {
     restora_json(['ok' => true, 'csrf_token' => restora_csrf_token()]);
