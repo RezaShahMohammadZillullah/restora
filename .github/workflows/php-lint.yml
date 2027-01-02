@@ -52,9 +52,12 @@ jobs:
           RESTORA_TEST_DB_USER: root
           RESTORA_TEST_DB_PASS: root
         run: php tests/database-restore-rehearsal.php
+      - name: Test cPanel file rollback rehearsal
+        run: bash tests/cpanel-file-rollback-rehearsal.sh
       - name: Check shell script syntax
         run: |
           bash -n tests/http-api-smoke.sh
+          bash -n tests/cpanel-file-rollback-rehearsal.sh
           bash -n scripts/build-cpanel-package.sh
       - name: Check browser JavaScript syntax
         run: |
