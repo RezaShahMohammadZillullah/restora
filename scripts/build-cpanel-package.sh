@@ -34,4 +34,4 @@ if grep -Eq '(^|/)(private/config\.php|storage/|\.env$|\.git/)' <<<"$CONTENTS"; 
   exit 1
 fi
 sha256sum "$PACKAGE" > "$PACKAGE.sha256"
-printf 'Built and checked %s\\n' "$PACKAGE"
+printf 'Built and checked %s\n' "$PACKAGE"
