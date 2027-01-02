@@ -1,0 +1,16 @@
+RESTORA BACKUP / RESTORE SAFETY NOTES
+
+The backup.php and restore.php utilities are maintenance endpoints, not a substitute for a tested release rollback. Keep them outside the public document root and run them only from an authenticated, access-restricted maintenance environment.
+
+Before an upgrade:
+- Put the restaurant app into maintenance mode.
+- Export the database using cPanel phpMyAdmin (Export → SQL → gzip if available).
+- Download a full archive of the app/private config and storage directories.
+- Record the exact release version and database migration level.
+
+To roll back:
+- Restore the matching application archive and private config/storage snapshot.
+- Restore the matching SQL dump in phpMyAdmin (Import). This replaces the selected database contents; confirm the database name before importing.
+- Clear PHP OPcache if available and verify /health, login, order creation, kitchen status, and payment history.
+
+Never restore a database snapshot over a database containing newer transactions without first preserving those transactions. These scripts are being added for controlled backup creation; automatic rollback is not yet certified.
