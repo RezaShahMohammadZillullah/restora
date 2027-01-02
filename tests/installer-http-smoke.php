@@ -42,7 +42,7 @@ try {
   $ctx=stream_context_create(['http'=>['method'=>'GET','header'=>$headers,'ignore_errors'=>true,'timeout'=>5]]);
   $health=file_get_contents("http://127.0.0.1:$port/health",false,$ctx);
   if(!is_string($health) || !str_contains($health,'"ok":true')) throw new RuntimeException('Installed app health check failed: '.(string)$health);
-  $firstTenantCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: first.install.test\\r\\n",'ignore_errors'=>true,'timeout'=>5]]);
+  $firstTenantCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: first.install.test\r\n",'ignore_errors'=>true,'timeout'=>5]]);
   $firstTenantMenu=file_get_contents("http://127.0.0.1:$port/api/public-menu",false,$firstTenantCtx);
   if(!is_string($firstTenantMenu) || !str_contains($firstTenantMenu,'Install Test Cafe')) throw new RuntimeException('First restaurant subdomain mapping failed: '.(string)$firstTenantMenu);
 
