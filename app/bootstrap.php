@@ -25,7 +25,9 @@ if (($config['app_env'] ?? 'production') === 'production' &&
 date_default_timezone_set('Asia/Dhaka');
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
-session_name('restora_session');
+$requestPath = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
+// Keep platform administrator cookies isolated from restaurant staff sessions.
+session_name(str_starts_with($requestPath, '/api/master-') ? 'restora_master_session' : 'restora_session');
 session_set_cookie_params([
     'httponly' => true,
     'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
