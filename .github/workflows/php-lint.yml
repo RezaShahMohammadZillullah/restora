@@ -69,6 +69,7 @@ jobs:
           node --check public/assets/waiter.js
           node --check public/assets/master.js
           node --check public/assets/menu-admin.js
+          node --check public/assets/staff-admin.js
 
   package:
     needs: php-lint
