@@ -29,7 +29,7 @@ try {
   if(!is_string($html) || !preg_match('/name="csrf" value="([a-f0-9]+)"/',$html,$m)) throw new RuntimeException('Installer form did not load or CSRF token missing.');
   $cookie='';
   foreach($http_response_header as $h) if(stripos($h,'Set-Cookie:')===0) $cookie=trim(explode(';',substr($h,11))[0]);
-  $form=http_build_query(['csrf'=>$m[1],'db_host'=>'127.0.0.1','db_name'=>$db,'db_user'=>$user,'db_pass'=>$pass,'platform_name'=>'Test Platform Admin','platform_email'=>'admin@platform.test','platform_password'=>'platform-admin-password-123','restaurant'=>'Install Test Cafe','owner'=>'Test Owner','email'=>'owner@install.test','password'=>'test-password-long-123']);
+  $form=http_build_query(['csrf'=>$m[1],'db_host'=>'127.0.0.1','db_name'=>$db,'db_user'=>$user,'db_pass'=>$pass,'platform_name'=>'Test Platform Admin','platform_email'=>'admin@platform.test','platform_password'=>'platform-admin-password-123','restaurant_domain'=>'first.install.test','restaurant'=>'Install Test Cafe','owner'=>'Test Owner','email'=>'owner@install.test','password'=>'test-password-long-123']);
   $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers."Content-Type: application/x-www-form-urlencoded\r\nCookie: $cookie\r\n",'content'=>$form,'ignore_errors'=>true,'timeout'=>10]]);
   $response=file_get_contents($url,false,$ctx);
   if(!is_string($response) || !str_contains($response,'Master Server installed')) throw new RuntimeException('Installer POST failed: '.(string)$response);
@@ -38,10 +38,13 @@ try {
   if((int)$check->query('SELECT COUNT(*) FROM restaurants')->fetchColumn()!==1) throw new RuntimeException('Restaurant seed missing.');
   if((int)$check->query('SELECT COUNT(*) FROM users WHERE role="owner"')->fetchColumn()!==1) throw new RuntimeException('Owner seed missing.');
   if((int)$check->query('SELECT COUNT(*) FROM platform_admins')->fetchColumn()!==1) throw new RuntimeException('Platform administrator seed missing.');
-  if((int)$check->query('SELECT COUNT(*) FROM restaurant_domains WHERE domain="install.test"')->fetchColumn()!==1) throw new RuntimeException('Host mapping missing.');
+  if((int)$check->query('SELECT COUNT(*) FROM restaurant_domains WHERE domain="first.install.test"')->fetchColumn()!==1) throw new RuntimeException('Host mapping missing.');
   $ctx=stream_context_create(['http'=>['method'=>'GET','header'=>$headers,'ignore_errors'=>true,'timeout'=>5]]);
   $health=file_get_contents("http://127.0.0.1:$port/health",false,$ctx);
   if(!is_string($health) || !str_contains($health,'"ok":true')) throw new RuntimeException('Installed app health check failed: '.(string)$health);
+  $firstTenantCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: first.install.test\\r\\n",'ignore_errors'=>true,'timeout'=>5]]);
+  $firstTenantMenu=file_get_contents("http://127.0.0.1:$port/api/public-menu",false,$firstTenantCtx);
+  if(!is_string($firstTenantMenu) || !str_contains($firstTenantMenu,'Install Test Cafe')) throw new RuntimeException('First restaurant subdomain mapping failed: '.(string)$firstTenantMenu);
 
   $apiCall=function(string $path,string $method='GET',?array $body=null,string $sessionCookie='',string $csrf='',string $host='master.test') use ($port): array {
     $headers="Host: $host\r\n";
