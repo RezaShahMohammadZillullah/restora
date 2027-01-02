@@ -28,6 +28,7 @@ Owner/manager only:
 - GET /api/staff-admin — list tenant staff accounts.
 - POST /api/staff-user — create cashier, waiter or kitchen accounts; only the owner can also create managers. Password minimum 12 characters.
 - POST /api/staff-status — activate/disable a staff account. Managers cannot change owner/manager accounts; an administrator cannot disable their own account.
+- POST /api/staff-password — reset a staff password. Managers cannot reset owner/manager passwords; owner accounts cannot be reset from staff administration.
 
 ## Menu management
 Owner/manager only:
