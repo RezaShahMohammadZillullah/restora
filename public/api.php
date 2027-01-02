@@ -32,7 +32,7 @@ if ($action === 'master-login' && $method === 'POST') {
     $_SESSION['platform_admin_id']=(int)$admin['id'];
     $_SESSION['csrf_token']=bin2hex(random_bytes(32));
     $pdo->prepare('UPDATE platform_admins SET last_login_at=NOW() WHERE id=:id')->execute(['id'=>$admin['id']]);
-    restora_json(['ok'=>true,'admin'=>['id'=>(int)$admin['id'],'name'=>$admin['full_name'],'email'=>$admin['email']],'csrf_token'=>$_SESSION['csrf_token']]);
+    restora_json(['ok'=>true,'admin'=>['id'=>(int)$admin['id'],'full_name'=>$admin['full_name'],'email'=>$admin['email']],'csrf_token'=>$_SESSION['csrf_token']]);
 }
 
 $requireMaster=static function() use ($pdo): array {
@@ -77,7 +77,7 @@ if ($action === 'master-restaurants' && $method === 'POST') {
     $email=strtolower(trim((string)($input['owner_email']??'')));
     $password=(string)($input['owner_password']??'');
     if(strlen($name)<2 || strlen($name)>160 || strlen($owner)<2 || strlen($owner)>160 ||
-       !preg_match('/^(?=.{1,253}$)[a-z0-9.-]+$/',$domain) || str_contains($domain,'..') ||
+       !preg_match('/^(?=.{1,253}$)[a-z0-9.-]+$/',$domain) || filter_var($domain,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME)===false || str_contains($domain,'..') || $domain===strtolower(trim((string)($_SERVER['HTTP_HOST']??''))) ||
        !filter_var($email,FILTER_VALIDATE_EMAIL) || strlen($password)<12) {
         restora_json(['ok'=>false,'error'=>'Restaurant, subdomain, owner email or password details are invalid.'],422);
     }
