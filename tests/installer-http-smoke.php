@@ -58,7 +58,7 @@ try {
     foreach(($http_response_header??[]) as $header) if(stripos($header,'Set-Cookie:')===0) $cookie=trim(explode(';',substr($header,11))[0]);
     return [is_string($response)?json_decode($response,true):null,$cookie,$response];
   };
-  $masterHomeCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: master.test\\r\\n",'ignore_errors'=>true,'timeout'=>5]]);
+  $masterHomeCtx=stream_context_create(['http'=>['method'=>'GET','header'=>"Host: master.test\r\n",'ignore_errors'=>true,'timeout'=>5]]);
   $masterHome=file_get_contents("http://127.0.0.1:$port/",false,$masterHomeCtx);
   if(!is_string($masterHome) || !str_contains($masterHome,'Restora Master Server')) throw new RuntimeException('Master Server root page did not load.');
   [$csrfData,$masterCookie]=$apiCall('master-csrf');
