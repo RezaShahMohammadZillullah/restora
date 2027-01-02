@@ -6,13 +6,13 @@ REQUIREMENTS
 - The whole application directory must be outside public_html. Set the subdomain document root to that directory's public/ folder. Do not place app/, database/, or private/ under another site's public_html.
 
 INSTALL
-1. In cPanel, create the subdomain and database/user. Grant the database user all privileges on this new database.
+1. In cPanel, create the Master Server subdomain and the first restaurant subdomain. Point BOTH document roots to the same /home/CPANEL_USER/restora/public folder and enable SSL for both. Create a new MySQL database/user and grant all privileges on that database.
 2. Upload the ZIP to a private directory under your account home (not public_html), then Extract it. The extracted structure must be restora/app, restora/database, restora/public and restora/cpanel.
-3. Set the subdomain document root to /home/CPANEL_USER/restora/public (replace CPANEL_USER with the actual account username).
-4. Visit https://YOUR-SUBDOMAIN/install.php.
-5. Enter the database host (usually localhost), database name/user/password, Master Server administrator name/email/password (minimum 14 characters), and first restaurant name plus owner name/email/password (minimum 12 characters).
-6. The installer refuses a non-empty database, imports the schema and tenant-integrity constraints, creates the platform administrator, creates the first restaurant, maps the exact subdomain host, and creates its owner account.
-7. On success, it writes private/config.php and private/storage outside the public document root and deletes install.php. Sign in to /master.html for central administration; restaurant staff sign in on their mapped subdomain.
+3. Confirm both subdomains use /home/CPANEL_USER/restora/public as their document root (replace CPANEL_USER with the actual account username).
+4. Visit https://MASTER-SUBDOMAIN/install.php.
+5. Enter the database host (usually localhost), database name/user/password, Master Server administrator name/email/password (minimum 14 characters), first restaurant subdomain, restaurant name, and owner name/email/password (minimum 12 characters).
+6. The installer refuses a non-empty database, imports the schema and tenant-integrity constraints, creates the platform administrator, creates the first restaurant, maps the exact first-restaurant hostname, and creates its owner account.
+7. On success, it writes private/config.php and private/storage outside the public document root and deletes install.php. Sign in to https://MASTER-SUBDOMAIN/master.html for central administration; restaurant staff sign in on the first restaurant subdomain.
 8. Confirm https://YOUR-SUBDOMAIN/health returns {"ok":true,...}. Then sign in and verify the owner dashboard.
 
 SECURITY
